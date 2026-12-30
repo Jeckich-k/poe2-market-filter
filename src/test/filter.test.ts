@@ -1584,3 +1584,80 @@ test('supports dedicated crafting highlight and independent onlySelectedBases to
   assert.deepEqual(craftAllBuilt.validationErrors, []);
   assert.match(craftAllBuilt.filterText, /Items Tab: Crafting Bases \[All, Def 92%\+, ilvl 82\+\]\r?\nShow\r?\n    Rarity <= Rare\r?\n    BaseDefencePercentile >= 92\r?\n    ItemLevel >= 82\r?\n    Class == "Body Armours" "Helmets" "Gloves" "Boots"/);
 });
+
+test('renders Quest Items green with green beam by default and supports configurable Quest and Chance highlights', () => {
+  const snap = createMockSnapshot();
+  snap.items.push({
+    id: 'scout:unique:sunsplinter_test',
+    name: 'Sunsplinter',
+    baseType: 'Array Buckler',
+    category: 'uniques',
+    rawCategory: 'armour',
+    itemKind: 'unique',
+    exaltedValue: 108,
+    divineValue: 0.31,
+    chaosValue: 16,
+    volume: 10,
+    change7d: 0,
+    sparkline: [],
+    iconUrl: null,
+    source: 'poe2scout',
+    isChanceable: true
+  });
+
+  // Default Quest Items are GREEN with GREEN beam even without explicit questItemsHighlight
+  const defCfg = createDefaultConfig();
+  const defBuilt = buildMarketFilter(defCfg, snap);
+  assert.deepEqual(defBuilt.validationErrors, []);
+  assert.match(
+    defBuilt.filterText,
+    /Class == "Quest Items" "Instance Local Items" "Wombgifts"\r?\n    SetFontSize 42\r?\n    SetTextColor 110 255 140 255\r?\n    SetBorderColor 34 197 94 255\r?\n    SetBackgroundColor 10 56 26 250\r?\n    PlayEffect Green\r?\n    MinimapIcon 0 Green Star/
+  );
+
+  // Configurable Chance Bases (default RED, works in strict mode, supports all chanceable when minUniqueDivine = 0)
+  const customCfg = createDefaultConfig();
+  customCfg.filter.useTierListMode = true;
+  customCfg.filter.gearRules = {
+    ...customCfg.filter.gearRules!,
+    onlySelectedGearTiers: true,
+    questItemsHighlight: {
+      enabled: true,
+      customStyle: {
+        fontSize: 44,
+        textColor: [0, 255, 100, 255],
+        borderColor: [0, 255, 100, 255],
+        backgroundColor: [0, 40, 20, 255],
+        playEffect: 'Green'
+      }
+    },
+    chanceBasesHighlight: {
+      enabled: true,
+      minUniqueDivine: 0,
+      onlySelectedBases: false,
+      customStyle: {
+        fontSize: 42,
+        textColor: [255, 255, 255, 255],
+        borderColor: [255, 55, 55, 255],
+        backgroundColor: [185, 20, 20, 252],
+        playEffect: 'Red',
+        minimapIcon: { size: 0, color: 'Red', shape: 'Star' },
+        alertSound: { id: 1, volume: 280 }
+      }
+    }
+  };
+  const customBuilt = buildMarketFilter(customCfg, snap);
+  assert.deepEqual(customBuilt.validationErrors, []);
+  assert.match(customBuilt.filterText, /Class == "Quest Items" "Instance Local Items" "Wombgifts"\r?\n    SetFontSize 44\r?\n    SetTextColor 0 255 100 255/);
+  assert.match(customBuilt.filterText, /Items Tab: Chance Bases \[All, All Chanceable\]\r?\nShow\r?\n    Rarity == Normal\r?\n    BaseType == "Heavy Belt" "Utility Belt" "Array Buckler"\r?\n    SetFontSize 42\r?\n    SetTextColor 255 255 255 255\r?\n    SetBorderColor 255 55 55 255\r?\n    SetBackgroundColor 185 20 20 252\r?\n    PlayEffect Red\r?\n    MinimapIcon 0 Red Star\r?\n    PlayAlertSound 1 280/);
+  // No duplicate legacy chance blocks
+  assert.doesNotMatch(customBuilt.filterText, /Chance Bases: Headhunter/);
+  assert.doesNotMatch(customBuilt.filterText, /Expensive Normal Chance Bases/);
+
+  // Disabled chanceBasesHighlight & disabled questItemsHighlight hide cleanly
+  customCfg.filter.gearRules.questItemsHighlight!.enabled = false;
+  customCfg.filter.gearRules.chanceBasesHighlight!.enabled = false;
+  const offBuilt = buildMarketFilter(customCfg, snap);
+  assert.deepEqual(offBuilt.validationErrors, []);
+  assert.match(offBuilt.filterText, /Hide\r?\n    Class == "Quest Items" "Instance Local Items" "Wombgifts"/);
+  assert.doesNotMatch(offBuilt.filterText, /Items Tab: Chance Bases/);
+});

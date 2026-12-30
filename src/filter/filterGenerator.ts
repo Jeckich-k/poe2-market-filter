@@ -1200,15 +1200,44 @@ function buildMappingAndGearBlocks(
   const styleFor = (key: FilterGroupKey, defaultTier: TierConfig, forcedAction?: 'Show' | 'Hide'): TierConfig =>
     applyCustomStyle(defaultTier, gr[key]?.customStyle, forcedAction);
 
-  // Quest & progression safety
-  blocks.push(
-    renderBlock(
-      'Show',
-      ['Class == "Quest Items" "Instance Local Items" "Wombgifts"'],
-      tierB,
-      'Always show Quest Items, Instance Items & Wombgifts'
-    )
-  );
+  // Quest & progression safety (GREEN with GREEN beam by default, customizable via questItemsHighlight)
+  const questDefaultTier: TierConfig = {
+    id: 'A',
+    label: 'Quest Items (Green + Green Beam)',
+    unit: 'exalted',
+    minValue: 0,
+    action: 'Show',
+    fontSize: 42,
+    textColor: [110, 255, 140, 255],
+    borderColor: [34, 197, 94, 255],
+    backgroundColor: [10, 56, 26, 250],
+    playEffect: 'Green',
+    minimapIcon: { size: 0, color: 'Green', shape: 'Star' },
+    alertSound: { id: 2, volume: 220 }
+  };
+  const questCfg = g.questItemsHighlight;
+  if (questCfg && !questCfg.enabled) {
+    blocks.push(
+      renderBlock(
+        'Hide',
+        ['Class == "Quest Items" "Instance Local Items" "Wombgifts"'],
+        tierHide,
+        'Quest Items, Instance Items & Wombgifts (Hidden by user setting)'
+      )
+    );
+  } else {
+    const questStyle = questCfg?.customStyle
+      ? applyCustomStyle(questDefaultTier, questCfg.customStyle, 'Show')
+      : questDefaultTier;
+    blocks.push(
+      renderBlock(
+        'Show',
+        ['Class == "Quest Items" "Instance Local Items" "Wombgifts"'],
+        questStyle,
+        'Always show Quest Items, Instance Items & Wombgifts (Green)'
+      )
+    );
+  }
 
   // Relics (Trial of the Sekhemas)
   const relicsRule = gr.relics;
@@ -1641,8 +1670,8 @@ function buildMappingAndGearBlocks(
     if (!meta) continue;
     const classCond = `Class == ${meta.classes.map(escapeQuoted).join(' ')}`;
 
-    // Protect chance belts (Heavy Belt / Utility Belt) if enabled
-    if (slotKey === 'belts' && g.showChanceBases && g.chanceBeltBases.length > 0) {
+    // Protect chance belts (Heavy Belt / Utility Belt) if enabled (legacy path when chanceBasesHighlight is unset)
+    if (g.chanceBasesHighlight === undefined && slotKey === 'belts' && g.showChanceBases && g.chanceBeltBases.length > 0) {
       for (const chunk of chunkArray(g.chanceBeltBases, MAX_BASETYPES_PER_BLOCK)) {
         blocks.push(
           renderBlock(
@@ -2153,7 +2182,7 @@ function buildMappingAndGearBlocks(
 
   // High-ilvl crafting bases, Breach Rings & Valuable Normal Chance Bases
   if (craftRule?.visibility !== 'hide') {
-    if (normalMagicRule?.visibility !== 'hide' && g.showChanceBases) {
+    if (g.chanceBasesHighlight === undefined && normalMagicRule?.visibility !== 'hide' && g.showChanceBases) {
       const chanceBelts = Array.isArray(g.chanceBeltBases)
         ? g.chanceBeltBases.map((b) => b.trim()).filter(Boolean)
         : ['Heavy Belt', 'Utility Belt'];
@@ -2703,7 +2732,63 @@ export function buildMarketFilter(
     const fallbackTier = tierMap.get('B') ?? tierMap.get('D')!;
     const chanceFavStyle = tlStyles.chanceBases?.favourite;
     const chanceList = config.filter.gearRules?.chanceBeltBases ?? ['Heavy Belt', 'Utility Belt'];
-    if (!onlySelectedGearTiers && chanceFavStyle && chanceList.length > 0) {
+    const chanceCfg = config.filter.gearRules?.chanceBasesHighlight;
+    if (chanceCfg !== undefined) {
+      if (chanceCfg.enabled) {
+        const minChanceDiv =
+          typeof chanceCfg.minUniqueDivine === 'number' && Number.isFinite(chanceCfg.minUniqueDivine) && chanceCfg.minUniqueDivine > 0
+            ? chanceCfg.minUniqueDivine
+            : 0;
+        const chanceDefaultTier: TierConfig = {
+          id: 'A',
+          label: 'Chance Bases (Red)',
+          unit: 'exalted',
+          minValue: 0,
+          action: 'Show',
+          fontSize: 42,
+          textColor: [255, 255, 255, 255],
+          borderColor: [255, 55, 55, 255],
+          backgroundColor: [185, 20, 20, 252],
+          playEffect: 'Red',
+          minimapIcon: { size: 0, color: 'Red', shape: 'Star' },
+          alertSound: { id: 1, volume: 280 }
+        };
+        const chanceStyle = chanceCfg.customStyle
+          ? applyCustomStyle(chanceDefaultTier, chanceCfg.customStyle, 'Show')
+          : chanceDefaultTier;
+        const chanceSet = new Set<string>();
+        for (const belt of chanceList) {
+          const clean = belt.trim();
+          if (clean) chanceSet.add(clean);
+        }
+        for (const grp of uniqueGroups) {
+          if (grp.forceHide || /(Relic|Tablet)$/i.test(grp.baseType)) continue;
+          if (!grp.hasChanceable) continue;
+          if (minChanceDiv === 0 || grp.maxDivineValue >= minChanceDiv) {
+            chanceSet.add(grp.baseType);
+          }
+        }
+        let targetChanceBases = Array.from(chanceSet);
+        if (chanceCfg.onlySelectedBases) {
+          const selLower = new Set(selectedNormalBases.map((b) => b.toLowerCase()));
+          targetChanceBases = targetChanceBases.filter((b) => selLower.has(b.toLowerCase()));
+        }
+        if (targetChanceBases.length > 0) {
+          const divTag = minChanceDiv > 0 ? `>= ${minChanceDiv} Div` : 'All Chanceable';
+          const selTag = chanceCfg.onlySelectedBases ? 'Selected' : 'All';
+          for (const chunk of chunkArray(targetChanceBases, MAX_BASETYPES_PER_BLOCK)) {
+            tierListBaseBlocks.push(
+              renderBlock(
+                'Show',
+                ['Rarity == Normal', `BaseType == ${chunk.map(escapeQuoted).join(' ')}`],
+                chanceStyle,
+                `Items Tab: Chance Bases [${selTag}, ${divTag}]`
+              )
+            );
+          }
+        }
+      }
+    } else if (!onlySelectedGearTiers && chanceFavStyle && chanceList.length > 0) {
       const styled = applyCustomStyle(fallbackTier, chanceFavStyle.customStyle, chanceFavStyle.hidden ? 'Hide' : 'Show');
       tierListBaseBlocks.push(
         renderBlock(

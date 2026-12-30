@@ -185,6 +185,18 @@ export interface CraftingHighlightConfig {
   customStyle: CustomItemStyle;
 }
 
+export interface QuestItemsHighlightConfig {
+  enabled: boolean;
+  customStyle: CustomItemStyle;
+}
+
+export interface ChanceBasesHighlightConfig {
+  enabled: boolean;
+  minUniqueDivine: number;
+  onlySelectedBases: boolean;
+  customStyle: CustomItemStyle;
+}
+
 export interface GearRulesSettings {
   minGearItemLevel: number;
   hideBelowItemLevel: boolean;
@@ -216,6 +228,8 @@ export interface GearRulesSettings {
   normalBaseHighlight?: SelectedBaseHighlightConfig;
   magicBaseHighlight?: SelectedBaseHighlightConfig;
   craftingHighlight?: CraftingHighlightConfig;
+  questItemsHighlight?: QuestItemsHighlightConfig;
+  chanceBasesHighlight?: ChanceBasesHighlightConfig;
   slotRules?: Partial<Record<ItemSlotKey, SlotItemLevelRule>>;
 }
 

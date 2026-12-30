@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Eye, FlaskConical, HelpCircle, Pencil, Save, Search, ShieldCheck, X } from 'lucide-react';
 import type {
+  ChanceBasesHighlightConfig,
   CraftingHighlightConfig,
   CustomItemStyle,
   FilterGroupKey,
   GearTierConfig,
   GearTierId,
   PublicAppConfig,
+  QuestItemsHighlightConfig,
   RgbaColor,
   SelectedBaseHighlightConfig,
   StylePreset
@@ -378,7 +380,9 @@ type ModalTarget =
   | { kind: 'col'; colKey: ItemColKey }
   | { kind: 'gearTier'; tierId: GearTierId }
   | { kind: 'baseRarity'; rarity: 'normal' | 'magic' }
-  | { kind: 'crafting' };
+  | { kind: 'crafting' }
+  | { kind: 'quest' }
+  | { kind: 'chance' };
 
 const DEFAULT_NORMAL_HIGHLIGHT: SelectedBaseHighlightConfig = {
   enabled: true,
@@ -423,6 +427,34 @@ const DEFAULT_CRAFTING_HIGHLIGHT: CraftingHighlightConfig = {
     playEffect: 'Green',
     minimapIcon: { size: 1, color: 'Green', shape: 'Star' },
     alertSound: { id: 2, volume: 240 }
+  }
+};
+
+const DEFAULT_QUEST_HIGHLIGHT: QuestItemsHighlightConfig = {
+  enabled: true,
+  customStyle: {
+    fontSize: 42,
+    textColor: [110, 255, 140, 255],
+    borderColor: [34, 197, 94, 255],
+    backgroundColor: [10, 56, 26, 250],
+    playEffect: 'Green',
+    minimapIcon: { size: 0, color: 'Green', shape: 'Star' },
+    alertSound: { id: 2, volume: 220 }
+  }
+};
+
+const DEFAULT_CHANCE_HIGHLIGHT: ChanceBasesHighlightConfig = {
+  enabled: true,
+  minUniqueDivine: 0,
+  onlySelectedBases: false,
+  customStyle: {
+    fontSize: 42,
+    textColor: [255, 255, 255, 255],
+    borderColor: [255, 55, 55, 255],
+    backgroundColor: [185, 20, 20, 252],
+    playEffect: 'Red',
+    minimapIcon: { size: 0, color: 'Red', shape: 'Star' },
+    alertSound: { id: 1, volume: 280 }
   }
 };
 
@@ -534,6 +566,16 @@ export const ItemsTierTab: React.FC<Props> = ({
   const [craftingHighlight, setCraftingHighlight] = useState<CraftingHighlightConfig>(
     config.filter.gearRules?.craftingHighlight ?? DEFAULT_CRAFTING_HIGHLIGHT
   );
+  const [questHighlight, setQuestHighlight] = useState<QuestItemsHighlightConfig>(
+    config.filter.gearRules?.questItemsHighlight ?? DEFAULT_QUEST_HIGHLIGHT
+  );
+  const [chanceHighlight, setChanceHighlight] = useState<ChanceBasesHighlightConfig>(
+    config.filter.gearRules?.chanceBasesHighlight ?? {
+      ...DEFAULT_CHANCE_HIGHLIGHT,
+      enabled: config.filter.gearRules?.showChanceBases ?? true,
+      minUniqueDivine: config.filter.gearRules?.minChanceUniqueDivine ?? 0
+    }
+  );
   const [showLifeFlasks, setShowLifeFlasks] = useState<boolean>(
     config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
   );
@@ -562,6 +604,12 @@ export const ItemsTierTab: React.FC<Props> = ({
     if (config.filter.gearRules?.craftingHighlight) {
       setCraftingHighlight(config.filter.gearRules.craftingHighlight);
     }
+    if (config.filter.gearRules?.questItemsHighlight) {
+      setQuestHighlight(config.filter.gearRules.questItemsHighlight);
+    }
+    if (config.filter.gearRules?.chanceBasesHighlight) {
+      setChanceHighlight(config.filter.gearRules.chanceBasesHighlight);
+    }
     setShowLifeFlasks(
       config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
     );
@@ -575,6 +623,8 @@ export const ItemsTierTab: React.FC<Props> = ({
     config.filter.gearRules?.normalBaseHighlight,
     config.filter.gearRules?.magicBaseHighlight,
     config.filter.gearRules?.craftingHighlight,
+    config.filter.gearRules?.questItemsHighlight,
+    config.filter.gearRules?.chanceBasesHighlight,
     config.filter.gearRules?.showFlasks,
     config.filter.gearRules?.showLifeFlasks,
     config.filter.gearRules?.showManaFlasks,
@@ -631,7 +681,9 @@ export const ItemsTierTab: React.FC<Props> = ({
       showMana: showManaFlasks,
       minIlvl: minFlaskIlvl
     },
-    nextCraftingHl: CraftingHighlightConfig = craftingHighlight
+    nextCraftingHl: CraftingHighlightConfig = craftingHighlight,
+    nextQuestHl: QuestItemsHighlightConfig = questHighlight,
+    nextChanceHl: ChanceBasesHighlightConfig = chanceHighlight
   ) => {
     setDraftGearTiers(nextTiers);
     setOnlySelectedTiers(nextOnlySelected);
@@ -639,6 +691,8 @@ export const ItemsTierTab: React.FC<Props> = ({
     setNormalHighlight(nextNormalHl);
     setMagicHighlight(nextMagicHl);
     setCraftingHighlight(nextCraftingHl);
+    setQuestHighlight(nextQuestHl);
+    setChanceHighlight(nextChanceHl);
     setShowLifeFlasks(nextFlasks.showLife);
     setShowManaFlasks(nextFlasks.showMana);
     setMinFlaskIlvl(nextFlasks.minIlvl);
@@ -654,6 +708,9 @@ export const ItemsTierTab: React.FC<Props> = ({
           normalBaseHighlight: nextNormalHl,
           magicBaseHighlight: nextMagicHl,
           craftingHighlight: nextCraftingHl,
+          questItemsHighlight: nextQuestHl,
+          chanceBasesHighlight: nextChanceHl,
+          showChanceBases: nextChanceHl.enabled,
           showLifeFlasks: nextFlasks.showLife,
           showManaFlasks: nextFlasks.showMana,
           showFlasks: nextFlasks.showLife || nextFlasks.showMana,
@@ -739,6 +796,63 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const handleApplyModal = async (res: StyleEditorModalResult) => {
     if (!modalTarget) return;
+    if (modalTarget.kind === 'quest') {
+      const nextCfg: QuestItemsHighlightConfig = {
+        enabled: !res.hidden,
+        customStyle: {
+          fontSize: res.fullStyle.fontSize,
+          textColor: res.fullStyle.textColor,
+          borderColor: res.fullStyle.borderColor,
+          backgroundColor: res.fullStyle.backgroundColor,
+          playEffect: res.fullStyle.playEffect ?? '',
+          minimapIcon: res.fullStyle.minimapIcon ?? null,
+          alertSound: res.fullStyle.alertSound ?? null,
+          disableDropSound: res.fullStyle.disableDropSound
+        }
+      };
+      await saveGearSettings(
+        draftGearTiers,
+        onlySelectedTiers,
+        selectedNormalBases,
+        normalHighlight,
+        magicHighlight,
+        undefined,
+        craftingHighlight,
+        nextCfg,
+        chanceHighlight
+      );
+      setModalTarget(null);
+      return;
+    }
+    if (modalTarget.kind === 'chance') {
+      const nextCfg: ChanceBasesHighlightConfig = {
+        ...chanceHighlight,
+        enabled: !res.hidden,
+        customStyle: {
+          fontSize: res.fullStyle.fontSize,
+          textColor: res.fullStyle.textColor,
+          borderColor: res.fullStyle.borderColor,
+          backgroundColor: res.fullStyle.backgroundColor,
+          playEffect: res.fullStyle.playEffect ?? '',
+          minimapIcon: res.fullStyle.minimapIcon ?? null,
+          alertSound: res.fullStyle.alertSound ?? null,
+          disableDropSound: res.fullStyle.disableDropSound
+        }
+      };
+      await saveGearSettings(
+        draftGearTiers,
+        onlySelectedTiers,
+        selectedNormalBases,
+        normalHighlight,
+        magicHighlight,
+        undefined,
+        craftingHighlight,
+        questHighlight,
+        nextCfg
+      );
+      setModalTarget(null);
+      return;
+    }
     if (modalTarget.kind === 'crafting') {
       const nextCfg: CraftingHighlightConfig = {
         ...craftingHighlight,
@@ -825,6 +939,36 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const handleResetModal = async () => {
     if (!modalTarget) return;
+    if (modalTarget.kind === 'quest') {
+      await saveGearSettings(
+        draftGearTiers,
+        onlySelectedTiers,
+        selectedNormalBases,
+        normalHighlight,
+        magicHighlight,
+        undefined,
+        craftingHighlight,
+        DEFAULT_QUEST_HIGHLIGHT,
+        chanceHighlight
+      );
+      setModalTarget(null);
+      return;
+    }
+    if (modalTarget.kind === 'chance') {
+      await saveGearSettings(
+        draftGearTiers,
+        onlySelectedTiers,
+        selectedNormalBases,
+        normalHighlight,
+        magicHighlight,
+        undefined,
+        craftingHighlight,
+        questHighlight,
+        DEFAULT_CHANCE_HIGHLIGHT
+      );
+      setModalTarget(null);
+      return;
+    }
     if (modalTarget.kind === 'crafting') {
       await saveGearSettings(
         draftGearTiers,
@@ -864,6 +1008,53 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const modalProps = (() => {
     if (!modalTarget) return null;
+    if (modalTarget.kind === 'quest') {
+      const cs = questHighlight.customStyle;
+      const def = DEFAULT_QUEST_HIGHLIGHT.customStyle;
+      return {
+        targetName: 'КВЕСТОВЫЕ ПРЕДМЕТЫ (QUEST ITEMS)',
+        previewLabel: 'Quest Item',
+        subtitle: 'Зелёный цвет и зелёный луч по умолчанию (Quest Items / Instance Local Items / Wombgifts)',
+        initialHidden: !questHighlight.enabled,
+        initialStyle: {
+          fontSize: cs.fontSize ?? def.fontSize!,
+          textColor: cs.textColor ?? def.textColor!,
+          borderColor: cs.borderColor ?? def.borderColor!,
+          backgroundColor: cs.backgroundColor ?? def.backgroundColor!,
+          playEffect: cs.playEffect ?? def.playEffect,
+          minimapIcon: cs.minimapIcon !== undefined ? cs.minimapIcon : def.minimapIcon ?? null,
+          alertSound: cs.alertSound !== undefined ? cs.alertSound : def.alertSound ?? null,
+          disableDropSound: cs.disableDropSound ?? false
+        },
+        initialOverrideFlags: null,
+        hasCustomOverride: true
+      };
+    }
+    if (modalTarget.kind === 'chance') {
+      const cs = chanceHighlight.customStyle;
+      const def = DEFAULT_CHANCE_HIGHLIGHT.customStyle;
+      return {
+        targetName: 'БАЗЫ ПОД ORB OF CHANCE',
+        previewLabel: 'Heavy Belt (Chance)',
+        subtitle:
+          chanceHighlight.minUniqueDivine > 0
+            ? `Обычные базы, из которых можно получить уник от ${chanceHighlight.minUniqueDivine} Div`
+            : 'Все обычные базы, в которые можно кинуть Orb of Chance',
+        initialHidden: !chanceHighlight.enabled,
+        initialStyle: {
+          fontSize: cs.fontSize ?? def.fontSize!,
+          textColor: cs.textColor ?? def.textColor!,
+          borderColor: cs.borderColor ?? def.borderColor!,
+          backgroundColor: cs.backgroundColor ?? def.backgroundColor!,
+          playEffect: cs.playEffect ?? def.playEffect,
+          minimapIcon: cs.minimapIcon !== undefined ? cs.minimapIcon : def.minimapIcon ?? null,
+          alertSound: cs.alertSound !== undefined ? cs.alertSound : def.alertSound ?? null,
+          disableDropSound: cs.disableDropSound ?? false
+        },
+        initialOverrideFlags: null,
+        hasCustomOverride: true
+      };
+    }
     if (modalTarget.kind === 'crafting') {
       const cs = craftingHighlight.customStyle;
       const def = DEFAULT_CRAFTING_HIGHLIGHT.customStyle;
@@ -1446,6 +1637,203 @@ export const ItemsTierTab: React.FC<Props> = ({
             </div>
           );
         })()}
+
+        {/* Quest Items (Green + Green Beam) & Chance Bases (Red) Highlight Cards */}
+        <div className="it-rarity-hl-grid" style={{ marginTop: 10 }}>
+          {(() => {
+            const qcs = questHighlight.customStyle;
+            const qdef = DEFAULT_QUEST_HIGHLIGHT.customStyle;
+            const qtxt = qcs.textColor ?? qdef.textColor!;
+            const qbrd = qcs.borderColor ?? qdef.borderColor!;
+            const qbg = qcs.backgroundColor ?? qdef.backgroundColor!;
+            const qFont = Math.max(11, Math.min(16, Math.round((qcs.fontSize ?? 42) * 0.36)));
+            const qBeam = qcs.playEffect?.trim() || 'Нет';
+            const qIco = qcs.minimapIcon ? `${qcs.minimapIcon.color} ${qcs.minimapIcon.shape}` : 'Нет';
+            const qSnd = qcs.alertSound && qcs.alertSound.volume > 0 ? `#${qcs.alertSound.id} (${qcs.alertSound.volume})` : 'Тихо';
+            const patchQuest = (patch: Partial<QuestItemsHighlightConfig>) => {
+              const next = { ...questHighlight, ...patch };
+              void saveGearSettings(
+                draftGearTiers,
+                onlySelectedTiers,
+                selectedNormalBases,
+                normalHighlight,
+                magicHighlight,
+                undefined,
+                craftingHighlight,
+                next,
+                chanceHighlight
+              );
+            };
+
+            const ccs = chanceHighlight.customStyle;
+            const cdef = DEFAULT_CHANCE_HIGHLIGHT.customStyle;
+            const ctxt = ccs.textColor ?? cdef.textColor!;
+            const cbrd = ccs.borderColor ?? cdef.borderColor!;
+            const cbg = ccs.backgroundColor ?? cdef.backgroundColor!;
+            const cFont = Math.max(11, Math.min(16, Math.round((ccs.fontSize ?? 42) * 0.36)));
+            const cBeam = ccs.playEffect?.trim() || 'Нет';
+            const cIco = ccs.minimapIcon ? `${ccs.minimapIcon.color} ${ccs.minimapIcon.shape}` : 'Нет';
+            const cSnd = ccs.alertSound && ccs.alertSound.volume > 0 ? `#${ccs.alertSound.id} (${ccs.alertSound.volume})` : 'Тихо';
+            const patchChance = (patch: Partial<ChanceBasesHighlightConfig>) => {
+              const next = { ...chanceHighlight, ...patch };
+              void saveGearSettings(
+                draftGearTiers,
+                onlySelectedTiers,
+                selectedNormalBases,
+                normalHighlight,
+                magicHighlight,
+                undefined,
+                craftingHighlight,
+                questHighlight,
+                next
+              );
+            };
+
+            return (
+              <>
+                <div className={`it-tier-card ${questHighlight.enabled ? 'is-on' : 'is-off'}`}>
+                  <div className="it-tier-card-top">
+                    <button
+                      type="button"
+                      className="it-tier-toggle"
+                      onClick={() => patchQuest({ enabled: !questHighlight.enabled })}
+                      title="Включить или скрыть подсветку квестовых предметов (по умолчанию зелёная с зелёным лучом)"
+                    >
+                      <span className="it-tier-check">{questHighlight.enabled ? <Check size={12} /> : null}</span>
+                      <strong>Квестовые предметы (Quest Items)</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm it-tier-style-btn"
+                      onClick={() => setModalTarget({ kind: 'quest' })}
+                    >
+                      <Pencil size={11} />
+                      Цвет / Стиль
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="it-tier-preview-box"
+                    onClick={() => setModalTarget({ kind: 'quest' })}
+                  >
+                    <span
+                      className="it-tier-preview-pill"
+                      style={{
+                        fontSize: `${qFont}px`,
+                        color: rgbaCss(qtxt),
+                        borderColor: rgbaCss(qbrd),
+                        backgroundColor: rgbaCss(qbg),
+                        opacity: questHighlight.enabled ? 1 : 0.35,
+                        textDecoration: questHighlight.enabled ? 'none' : 'line-through'
+                      }}
+                    >
+                      Quest Item
+                    </span>
+                  </button>
+
+                  <div className="it-tier-card-meta">
+                    <span>Луч: <strong>{qBeam}</strong></span>
+                    <span>Иконка: <strong>{qIco}</strong></span>
+                    <span>Звук: <strong>{qSnd}</strong></span>
+                  </div>
+
+                  <div className="it-tier-card-bottom">
+                    <span className="muted" style={{ fontSize: '0.73rem' }}>
+                      {questHighlight.enabled
+                        ? 'Всегда зелёным с лучом (даже в строгом режиме)'
+                        : 'Осторожно: квестовые предметы скрыты'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className={`it-tier-card ${chanceHighlight.enabled ? 'is-on' : 'is-off'}`}>
+                  <div className="it-tier-card-top">
+                    <button
+                      type="button"
+                      className="it-tier-toggle"
+                      onClick={() => patchChance({ enabled: !chanceHighlight.enabled })}
+                      title="Включить или скрыть подсветку баз под Orb of Chance (по умолчанию красная)"
+                    >
+                      <span className="it-tier-check">{chanceHighlight.enabled ? <Check size={12} /> : null}</span>
+                      <strong>Базы под Orb of Chance (Красные)</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm it-tier-style-btn"
+                      onClick={() => setModalTarget({ kind: 'chance' })}
+                    >
+                      <Pencil size={11} />
+                      Цвет / Стиль
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="it-tier-preview-box"
+                    onClick={() => setModalTarget({ kind: 'chance' })}
+                  >
+                    <span
+                      className="it-tier-preview-pill"
+                      style={{
+                        fontSize: `${cFont}px`,
+                        color: rgbaCss(ctxt),
+                        borderColor: rgbaCss(cbrd),
+                        backgroundColor: rgbaCss(cbg),
+                        opacity: chanceHighlight.enabled ? 1 : 0.35,
+                        textDecoration: chanceHighlight.enabled ? 'none' : 'line-through'
+                      }}
+                    >
+                      Chance Base (Normal)
+                    </span>
+                  </button>
+
+                  <div className="it-tier-card-meta">
+                    <span>Луч: <strong>{cBeam}</strong></span>
+                    <span>Иконка: <strong>{cIco}</strong></span>
+                    <span>Звук: <strong>{cSnd}</strong></span>
+                  </div>
+
+                  <div className="it-tier-card-bottom" style={{ flexWrap: 'wrap', gap: 10 }}>
+                    <label className="it-tier-ilvl" title="Минимальная цена уника в Divine (0 = ВСЕ базы, в которые можно кинуть Orb of Chance)">
+                      <span>от Div ≥</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        step={0.1}
+                        value={chanceHighlight.minUniqueDivine}
+                        onChange={(e) => {
+                          const v = Math.max(0, Number(e.target.value) || 0);
+                          setChanceHighlight((p) => ({ ...p, minUniqueDivine: v }));
+                        }}
+                        onBlur={(e) => {
+                          const v = Math.max(0, Number(e.target.value) || 0);
+                          patchChance({ minUniqueDivine: v });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.currentTarget.blur();
+                        }}
+                      />
+                    </label>
+
+                    <label
+                      className="it-tier-good"
+                      title="Если включено — красить только те chanceable базы, которые есть в выбранном списке ниже"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={chanceHighlight.onlySelectedBases}
+                        onChange={(e) => patchChance({ onlySelectedBases: e.target.checked })}
+                      />
+                      <span>Только выбранные базы</span>
+                    </label>
+                  </div>
+                </div>
+              </>
+            );
+          })()}
+        </div>
 
         {/* Selected Normal & Magic Bases Picker (3 columns with icons + independent Normal/Magic style cards) */}
         <div className="it-normal-section">
