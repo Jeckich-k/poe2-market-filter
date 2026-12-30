@@ -1,0 +1,1399 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, ChevronRight, Eye, HelpCircle, Pencil, Save, Search, ShieldCheck, X } from 'lucide-react';
+import type {
+  CustomItemStyle,
+  FilterGroupKey,
+  GearTierConfig,
+  GearTierId,
+  PublicAppConfig,
+  RgbaColor,
+  SelectedBaseHighlightConfig,
+  StylePreset
+} from '../types';
+import { NormalBaseIcon } from './NormalBaseIcon';
+import { StyleEditorModal, type StyleEditorModalResult } from './StyleEditorModal';
+import { TierHeaderPreview, type TierPreviewStyle } from './TierHeaderPreview';
+import { rgbaCss, upsertStylePreset } from './StyleEditor';
+
+interface Props {
+  config: PublicAppConfig;
+  busy: boolean;
+  onSaveConfig: (patch: Record<string, unknown>) => Promise<void>;
+  onSavePresets: (presets: StylePreset[]) => Promise<void>;
+  onGenerateFilter: () => Promise<void>;
+}
+
+type ItemColKey = 'S' | 'A' | 'B' | 'C' | 'D' | 'E';
+type TypeFilter = 'all' | 'fav_equipment' | 'other_equipment' | 'waystones' | 'other_items';
+type SlotFilter = 'all' | 'gear' | 'jewellery' | 'jewels' | 'flasks' | 'charms';
+type CategoryFilter = 'all' | 'regular' | 'rare_unid' | 'magic_unid' | 'crafting' | 'identified' | 'leveling' | 'salvaging';
+type TieringMode = 'subtle' | 'tiered';
+
+interface ItemRuleEntry {
+  id: string;
+  label: string;
+  section: string;
+  defaultCol: ItemColKey;
+  rarityColor: 'normal' | 'magic' | 'rare';
+  type: Exclude<TypeFilter, 'all'>;
+  slot?: Exclude<SlotFilter, 'all'>;
+  category: Exclude<CategoryFilter, 'all'>;
+  groupKey?: FilterGroupKey;
+  gearTierId?: GearTierId;
+}
+
+const COL_ORDER: ItemColKey[] = ['S', 'A', 'B', 'C', 'D', 'E'];
+
+const COL_META: Record<
+  ItemColKey,
+  {
+    label: string;
+    headerBg: string;
+    borderHex: string;
+    dotHex: string;
+    isEye?: boolean;
+    defaultStyle: {
+      fontSize: number;
+      textColor: RgbaColor;
+      borderColor: RgbaColor;
+      backgroundColor: RgbaColor;
+      playEffect?: string;
+      minimapIcon?: { size: 0 | 1 | 2; color: string; shape: string };
+      alertSound?: { id: number; volume: number };
+    };
+  }
+> = {
+  S: {
+    label: 'S-Tier - Purple',
+    headerBg: 'linear-gradient(180deg, rgba(108, 43, 152, 0.78), rgba(56, 20, 82, 0.82))',
+    borderHex: '#9333ea',
+    dotHex: '#c084fc',
+    defaultStyle: {
+      fontSize: 45,
+      textColor: [255, 255, 255, 255],
+      borderColor: [185, 85, 255, 255],
+      backgroundColor: [64, 18, 96, 250],
+      playEffect: 'Purple',
+      minimapIcon: { size: 0, color: 'Purple', shape: 'Star' },
+      alertSound: { id: 6, volume: 300 }
+    }
+  },
+  A: {
+    label: 'A-Tier - Red',
+    headerBg: 'linear-gradient(180deg, rgba(138, 34, 34, 0.8), rgba(74, 16, 16, 0.84))',
+    borderHex: '#dc2626',
+    dotHex: '#f87171',
+    defaultStyle: {
+      fontSize: 42,
+      textColor: [255, 255, 255, 255],
+      borderColor: [240, 70, 70, 255],
+      backgroundColor: [108, 22, 22, 248],
+      playEffect: 'Red',
+      minimapIcon: { size: 0, color: 'Red', shape: 'Diamond' },
+      alertSound: { id: 1, volume: 280 }
+    }
+  },
+  B: {
+    label: 'B-Tier - Orange',
+    headerBg: 'linear-gradient(180deg, rgba(148, 76, 14, 0.82), rgba(80, 38, 6, 0.85))',
+    borderHex: '#ea580c',
+    dotHex: '#fb923c',
+    defaultStyle: {
+      fontSize: 40,
+      textColor: [255, 245, 220, 255],
+      borderColor: [245, 140, 40, 250],
+      backgroundColor: [95, 46, 10, 246],
+      playEffect: 'Orange',
+      minimapIcon: { size: 1, color: 'Orange', shape: 'Circle' },
+      alertSound: { id: 2, volume: 250 }
+    }
+  },
+  C: {
+    label: 'C-Tier - Yellow',
+    headerBg: 'linear-gradient(180deg, rgba(118, 108, 18, 0.82), rgba(64, 58, 8, 0.85))',
+    borderHex: '#ca8a04',
+    dotHex: '#facc15',
+    defaultStyle: {
+      fontSize: 38,
+      textColor: [255, 245, 165, 255],
+      borderColor: [215, 190, 40, 235],
+      backgroundColor: [56, 48, 10, 238],
+      playEffect: 'Yellow Temp',
+      minimapIcon: { size: 2, color: 'Yellow', shape: 'Diamond' },
+      alertSound: { id: 2, volume: 190 }
+    }
+  },
+  D: {
+    label: 'D-Tier - White',
+    headerBg: 'linear-gradient(180deg, rgba(112, 118, 128, 0.78), rgba(56, 60, 68, 0.82))',
+    borderHex: '#94a3b8',
+    dotHex: '#e2e8f0',
+    defaultStyle: {
+      fontSize: 35,
+      textColor: [235, 238, 245, 255],
+      borderColor: [185, 190, 200, 210],
+      backgroundColor: [28, 30, 36, 225],
+      playEffect: '',
+      minimapIcon: undefined,
+      alertSound: undefined
+    }
+  },
+  E: {
+    label: 'E-Tier - Visible',
+    headerBg: 'linear-gradient(180deg, rgba(58, 62, 72, 0.85), rgba(32, 34, 40, 0.88))',
+    borderHex: '#4b5563',
+    dotHex: '#cbd5e1',
+    isEye: true,
+    defaultStyle: {
+      fontSize: 30,
+      textColor: [200, 205, 215, 230],
+      borderColor: [95, 100, 115, 160],
+      backgroundColor: [14, 16, 20, 210],
+      playEffect: '',
+      minimapIcon: undefined,
+      alertSound: undefined
+    }
+  }
+};
+
+const DEFAULT_RULES: ItemRuleEntry[] = [
+  // S-TIER
+  { id: 's_fg_exc', label: 'Excellent Exceptional', section: 'Favourite Gear', defaultCol: 'S', rarityColor: 'normal', type: 'fav_equipment', slot: 'gear', category: 'crafting', groupKey: 'crafting_bases' },
+  { id: 's_og_id', label: 'Excellent Identified', section: 'Other Gear', defaultCol: 'S', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'identified' },
+  { id: 's_oj_id', label: 'Excellent Identified', section: 'Other Jewellery', defaultCol: 'S', rarityColor: 'rare', type: 'other_equipment', slot: 'jewellery', category: 'identified' },
+
+  // A-TIER
+  { id: 'a_fg_mt5', label: 'Magic, T5', section: 'Favourite Gear', defaultCol: 'A', rarityColor: 'magic', type: 'fav_equipment', slot: 'gear', category: 'magic_unid', gearTierId: 'T5' },
+  { id: 'a_fg_mt4', label: 'Magic, T4', section: 'Favourite Gear', defaultCol: 'A', rarityColor: 'magic', type: 'fav_equipment', slot: 'gear', category: 'magic_unid', gearTierId: 'T4' },
+  { id: 'a_fj_rt5', label: 'Rare, T5', section: 'Favourite Jewellery', defaultCol: 'A', rarityColor: 'rare', type: 'fav_equipment', slot: 'jewellery', category: 'rare_unid', gearTierId: 'T5' },
+  { id: 'a_fj_rt4', label: 'Rare, T4', section: 'Favourite Jewellery', defaultCol: 'A', rarityColor: 'rare', type: 'fav_equipment', slot: 'jewellery', category: 'rare_unid', gearTierId: 'T4' },
+  { id: 'a_fj_mt5', label: 'Magic, T5', section: 'Favourite Jewellery', defaultCol: 'A', rarityColor: 'magic', type: 'fav_equipment', slot: 'jewellery', category: 'magic_unid', gearTierId: 'T5' },
+  { id: 'a_fj_mt4', label: 'Magic, T4', section: 'Favourite Jewellery', defaultCol: 'A', rarityColor: 'magic', type: 'fav_equipment', slot: 'jewellery', category: 'magic_unid', gearTierId: 'T4' },
+  { id: 'a_og_es', label: 'Excellent Exceptional Socketed', section: 'Other Gear', defaultCol: 'A', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'salvaging', groupKey: 'multi_socket' },
+  { id: 'a_og_eq', label: 'Excellent Exceptional Quality', section: 'Other Gear', defaultCol: 'A', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'salvaging', groupKey: 'high_quality' },
+  { id: 'a_og_spec', label: 'Special Gear', section: 'Other Gear', defaultCol: 'A', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'crafting' },
+  { id: 'a_og_cid', label: 'Excellent Custom Identified', section: 'Other Gear', defaultCol: 'A', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'identified' },
+  { id: 'a_oj_cb', label: 'Excellent Crafting Bases', section: 'Other Jewellery', defaultCol: 'A', rarityColor: 'normal', type: 'other_equipment', slot: 'jewellery', category: 'crafting', groupKey: 'crafting_bases' },
+  { id: 'a_oj_spec', label: 'Excellent Special', section: 'Other Jewellery', defaultCol: 'A', rarityColor: 'normal', type: 'other_equipment', slot: 'jewellery', category: 'crafting' },
+  { id: 'a_oj_anoint', label: 'Anointed Amulets', section: 'Other Jewellery', defaultCol: 'A', rarityColor: 'normal', type: 'other_equipment', slot: 'jewellery', category: 'crafting' },
+  { id: 'a_ojw_id', label: 'Excellent Identified', section: 'Other Jewels', defaultCol: 'A', rarityColor: 'rare', type: 'other_equipment', slot: 'jewels', category: 'identified', groupKey: 'jewels' },
+
+  // B-TIER
+  { id: 'b_fg_rt5', label: 'Rare, T5', section: 'Favourite Gear', defaultCol: 'B', rarityColor: 'rare', type: 'fav_equipment', slot: 'gear', category: 'rare_unid', gearTierId: 'T5' },
+  { id: 'b_og_mt5', label: 'Magic, T5', section: 'Other Gear', defaultCol: 'B', rarityColor: 'magic', type: 'other_equipment', slot: 'gear', category: 'magic_unid', gearTierId: 'T5' },
+  { id: 'b_og_gid', label: 'Good Identified', section: 'Other Gear', defaultCol: 'B', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'identified' },
+  { id: 'b_og_gcid', label: 'Good Custom Identified', section: 'Other Gear', defaultCol: 'B', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'identified' },
+  { id: 'b_oj_rt5', label: 'Rare, T5', section: 'Other Jewellery', defaultCol: 'B', rarityColor: 'rare', type: 'other_equipment', slot: 'jewellery', category: 'rare_unid' },
+  { id: 'b_oj_mt5', label: 'Magic, T5', section: 'Other Jewellery', defaultCol: 'B', rarityColor: 'magic', type: 'other_equipment', slot: 'jewellery', category: 'magic_unid' },
+  { id: 'b_oj_gspec', label: 'Good Special', section: 'Other Jewellery', defaultCol: 'B', rarityColor: 'normal', type: 'other_equipment', slot: 'jewellery', category: 'crafting' },
+  { id: 'b_oj_gid', label: 'Good Identified', section: 'Other Jewellery', defaultCol: 'B', rarityColor: 'rare', type: 'other_equipment', slot: 'jewellery', category: 'identified' },
+  { id: 'b_map_rw', label: 'Rare Waystones', section: 'Maps', defaultCol: 'B', rarityColor: 'rare', type: 'waystones', category: 'regular', groupKey: 'waystones' },
+
+  // C-TIER
+  { id: 'c_fg_rt4', label: 'Rare, T4', section: 'Favourite Gear', defaultCol: 'C', rarityColor: 'rare', type: 'fav_equipment', slot: 'gear', category: 'rare_unid', gearTierId: 'T4' },
+  { id: 'c_fg_rt3', label: 'Rare, T3', section: 'Favourite Gear', defaultCol: 'C', rarityColor: 'rare', type: 'fav_equipment', slot: 'gear', category: 'rare_unid', gearTierId: 'T3' },
+  { id: 'c_fg_rt2', label: 'Rare, T2', section: 'Favourite Gear', defaultCol: 'C', rarityColor: 'rare', type: 'fav_equipment', slot: 'gear', category: 'rare_unid', gearTierId: 'T2' },
+  { id: 'c_fg_mt3', label: 'Magic, T3', section: 'Favourite Gear', defaultCol: 'C', rarityColor: 'magic', type: 'fav_equipment', slot: 'gear', category: 'magic_unid', gearTierId: 'T3' },
+  { id: 'c_fg_mt2', label: 'Magic, T2', section: 'Favourite Gear', defaultCol: 'C', rarityColor: 'magic', type: 'fav_equipment', slot: 'gear', category: 'magic_unid', gearTierId: 'T2' },
+  { id: 'c_fj_rt3', label: 'Rare, T3', section: 'Favourite Jewellery', defaultCol: 'C', rarityColor: 'rare', type: 'fav_equipment', slot: 'jewellery', category: 'rare_unid' },
+  { id: 'c_fj_rt2', label: 'Rare, T2', section: 'Favourite Jewellery', defaultCol: 'C', rarityColor: 'rare', type: 'fav_equipment', slot: 'jewellery', category: 'rare_unid' },
+  { id: 'c_fj_mt3', label: 'Magic, T3', section: 'Favourite Jewellery', defaultCol: 'C', rarityColor: 'magic', type: 'fav_equipment', slot: 'jewellery', category: 'magic_unid' },
+  { id: 'c_fj_mt2', label: 'Magic, T2', section: 'Favourite Jewellery', defaultCol: 'C', rarityColor: 'magic', type: 'fav_equipment', slot: 'jewellery', category: 'magic_unid' },
+  { id: 'c_fjw_rare', label: 'Rare', section: 'Favourite Jewels', defaultCol: 'C', rarityColor: 'rare', type: 'fav_equipment', slot: 'jewels', category: 'regular', groupKey: 'jewels' },
+  { id: 'c_og_rt5', label: 'Rare, T5', section: 'Other Gear', defaultCol: 'C', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'rare_unid' },
+  { id: 'c_ojw_gid', label: 'Good Identified', section: 'Other Jewels', defaultCol: 'C', rarityColor: 'rare', type: 'other_equipment', slot: 'jewels', category: 'identified' },
+  { id: 'c_of_mt5', label: 'Magic, T5', section: 'Other Flasks', defaultCol: 'C', rarityColor: 'magic', type: 'other_equipment', slot: 'flasks', category: 'magic_unid' },
+  { id: 'c_map_ow', label: 'Other Waystones', section: 'Maps', defaultCol: 'C', rarityColor: 'normal', type: 'waystones', category: 'regular', groupKey: 'waystones' },
+  { id: 'c_oi_hgold', label: 'Huge Gold Stacks', section: 'Other Items', defaultCol: 'C', rarityColor: 'rare', type: 'other_items', category: 'regular', groupKey: 'gold' },
+  { id: 'c_oi_hver', label: 'Huge Verisium Stacks', section: 'Other Items', defaultCol: 'C', rarityColor: 'normal', type: 'other_items', category: 'regular' },
+
+  // D-TIER
+  { id: 'd_fg_ge', label: 'Good Exceptional', section: 'Favourite Gear', defaultCol: 'D', rarityColor: 'normal', type: 'fav_equipment', slot: 'gear', category: 'crafting' },
+  { id: 'd_fg_eil', label: 'Excellent iLevel', section: 'Favourite Gear', defaultCol: 'D', rarityColor: 'normal', type: 'fav_equipment', slot: 'gear', category: 'crafting' },
+  { id: 'd_fj_eil', label: 'Excellent iLevel', section: 'Favourite Jewellery', defaultCol: 'D', rarityColor: 'normal', type: 'fav_equipment', slot: 'jewellery', category: 'crafting' },
+  { id: 'd_og_ges', label: 'Good Exceptional Socketed', section: 'Other Gear', defaultCol: 'D', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'salvaging' },
+  { id: 'd_og_geq', label: 'Good Exceptional Quality', section: 'Other Gear', defaultCol: 'D', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'salvaging' },
+  { id: 'd_og_lr', label: 'Leveling Rares', section: 'Other Gear', defaultCol: 'D', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'leveling' },
+  { id: 'd_og_lm', label: 'Leveling Magics', section: 'Other Gear', defaultCol: 'D', rarityColor: 'magic', type: 'other_equipment', slot: 'gear', category: 'leveling' },
+  { id: 'd_oj_gcb', label: 'Good Crafting Bases', section: 'Other Jewellery', defaultCol: 'D', rarityColor: 'normal', type: 'other_equipment', slot: 'jewellery', category: 'crafting' },
+  { id: 'd_oi_trial', label: 'Trial Items', section: 'Other Items', defaultCol: 'D', rarityColor: 'normal', type: 'other_items', category: 'regular', groupKey: 'relics' },
+  { id: 'd_oi_lgold', label: 'Large Gold Stacks', section: 'Other Items', defaultCol: 'D', rarityColor: 'rare', type: 'other_items', category: 'regular', groupKey: 'gold' },
+  { id: 'd_oi_lver', label: 'Large Verisium Stacks', section: 'Other Items', defaultCol: 'D', rarityColor: 'normal', type: 'other_items', category: 'regular' },
+
+  // E-TIER
+  { id: 'e_fg_rn', label: 'Regular, Normal', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'normal', type: 'fav_equipment', slot: 'gear', category: 'regular' },
+  { id: 'e_fg_rm', label: 'Regular, Magic', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'magic', type: 'fav_equipment', slot: 'gear', category: 'regular' },
+  { id: 'e_fg_rr', label: 'Regular, Rare', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'rare', type: 'fav_equipment', slot: 'gear', category: 'regular', groupKey: 'rares' },
+  { id: 'e_fg_gil', label: 'Good iLevel', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'normal', type: 'fav_equipment', slot: 'gear', category: 'crafting' },
+  { id: 'e_fg_lrt5', label: 'Low Tier, Rare, T5', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'rare', type: 'fav_equipment', slot: 'gear', category: 'rare_unid' },
+  { id: 'e_fg_lrt4', label: 'Low Tier, Rare, T4', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'rare', type: 'fav_equipment', slot: 'gear', category: 'rare_unid' },
+  { id: 'e_fg_lrt3', label: 'Low Tier, Rare, T3', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'rare', type: 'fav_equipment', slot: 'gear', category: 'rare_unid' },
+  { id: 'e_fg_lmt5', label: 'Low Tier, Magic, T5', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'magic', type: 'fav_equipment', slot: 'gear', category: 'magic_unid' },
+  { id: 'e_fg_lmt4', label: 'Low Tier, Magic, T4', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'magic', type: 'fav_equipment', slot: 'gear', category: 'magic_unid' },
+  { id: 'e_fg_lmt3', label: 'Low Tier, Magic, T3', section: 'Favourite Gear', defaultCol: 'E', rarityColor: 'magic', type: 'fav_equipment', slot: 'gear', category: 'magic_unid' },
+  { id: 'e_fj_rn', label: 'Regular, Normal', section: 'Favourite Jewellery', defaultCol: 'E', rarityColor: 'normal', type: 'fav_equipment', slot: 'jewellery', category: 'regular' },
+  { id: 'e_fj_rm', label: 'Regular, Magic', section: 'Favourite Jewellery', defaultCol: 'E', rarityColor: 'magic', type: 'fav_equipment', slot: 'jewellery', category: 'regular' },
+  { id: 'e_fj_rr', label: 'Regular, Rare', section: 'Favourite Jewellery', defaultCol: 'E', rarityColor: 'rare', type: 'fav_equipment', slot: 'jewellery', category: 'regular' },
+  { id: 'e_fj_gil', label: 'Good iLevel', section: 'Favourite Jewellery', defaultCol: 'E', rarityColor: 'normal', type: 'fav_equipment', slot: 'jewellery', category: 'crafting' },
+  { id: 'e_fjw_mag', label: 'Magic', section: 'Favourite Jewels', defaultCol: 'E', rarityColor: 'magic', type: 'fav_equipment', slot: 'jewels', category: 'regular' },
+  { id: 'e_ff_q', label: 'Quality', section: 'Favourite Flasks', defaultCol: 'E', rarityColor: 'normal', type: 'fav_equipment', slot: 'flasks', category: 'salvaging' },
+  { id: 'e_ff_hil', label: 'High iLevel', section: 'Favourite Flasks', defaultCol: 'E', rarityColor: 'normal', type: 'fav_equipment', slot: 'flasks', category: 'crafting' },
+  { id: 'e_ff_rn', label: 'Regular, Normal', section: 'Favourite Flasks', defaultCol: 'E', rarityColor: 'normal', type: 'fav_equipment', slot: 'flasks', category: 'regular' },
+  { id: 'e_ff_rm', label: 'Regular, Magic', section: 'Favourite Flasks', defaultCol: 'E', rarityColor: 'magic', type: 'fav_equipment', slot: 'flasks', category: 'regular' },
+  { id: 'e_oe_id', label: 'All Identified Items', section: 'Other Equipment', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', category: 'identified' },
+  { id: 'e_og_rt4', label: 'Rare, T4', section: 'Other Gear', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'rare_unid' },
+  { id: 'e_og_rt3', label: 'Rare, T3', section: 'Other Gear', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'rare_unid' },
+  { id: 'e_og_rt2', label: 'Rare, T2', section: 'Other Gear', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'rare_unid' },
+  { id: 'e_og_mt4', label: 'Magic, T4', section: 'Other Gear', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'gear', category: 'magic_unid' },
+  { id: 'e_og_mt3', label: 'Magic, T3', section: 'Other Gear', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'gear', category: 'magic_unid' },
+  { id: 'e_og_mt2', label: 'Magic, T2', section: 'Other Gear', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'gear', category: 'magic_unid' },
+  { id: 'e_og_il82', label: 'iLevel 82+', section: 'Other Gear', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'crafting' },
+  { id: 'e_og_il81', label: 'iLevel 81', section: 'Other Gear', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'crafting' },
+  { id: 'e_og_norm', label: 'Normal', section: 'Other Gear', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'regular', groupKey: 'normal_magic' },
+  { id: 'e_og_mag', label: 'Magic', section: 'Other Gear', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'gear', category: 'regular', groupKey: 'normal_magic' },
+  { id: 'e_og_rare', label: 'Rare', section: 'Other Gear', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'regular', groupKey: 'rares' },
+  { id: 'e_og_boots', label: 'Magic & Rare Boots', section: 'Other Gear', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', slot: 'gear', category: 'leveling' },
+  { id: 'e_og_sock', label: 'Socketed', section: 'Other Gear', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'salvaging', groupKey: 'multi_socket' },
+  { id: 'e_og_qmw', label: 'Quality Martial Weapons', section: 'Other Gear', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'salvaging', groupKey: 'high_quality' },
+  { id: 'e_og_qcw', label: 'Quality Caster Weapons', section: 'Other Gear', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'salvaging', groupKey: 'high_quality' },
+  { id: 'e_og_qa', label: 'Quality Armour', section: 'Other Gear', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'gear', category: 'salvaging', groupKey: 'high_quality' },
+  { id: 'e_oj_rt4', label: 'Rare, T4', section: 'Other Jewellery', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', slot: 'jewellery', category: 'rare_unid' },
+  { id: 'e_oj_rt3', label: 'Rare, T3', section: 'Other Jewellery', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', slot: 'jewellery', category: 'rare_unid' },
+  { id: 'e_oj_rt2', label: 'Rare, T2', section: 'Other Jewellery', defaultCol: 'E', rarityColor: 'rare', type: 'other_equipment', slot: 'jewellery', category: 'rare_unid' },
+  { id: 'e_oj_mt4', label: 'Magic, T4', section: 'Other Jewellery', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'jewellery', category: 'magic_unid' },
+  { id: 'e_oj_mt3', label: 'Magic, T3', section: 'Other Jewellery', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'jewellery', category: 'magic_unid' },
+  { id: 'e_oj_mt2', label: 'Magic, T2', section: 'Other Jewellery', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'jewellery', category: 'magic_unid' },
+  { id: 'e_oj_rspec', label: 'Remaining Special', section: 'Other Jewellery', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'jewellery', category: 'crafting' },
+  { id: 'e_of_q', label: 'Quality', section: 'Other Flasks', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'flasks', category: 'salvaging' },
+  { id: 'e_of_mt4', label: 'Magic, T4', section: 'Other Flasks', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'flasks', category: 'magic_unid' },
+  { id: 'e_of_mt3', label: 'Magic, T3', section: 'Other Flasks', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'flasks', category: 'magic_unid' },
+  { id: 'e_of_mt2', label: 'Magic, T2', section: 'Other Flasks', defaultCol: 'E', rarityColor: 'magic', type: 'other_equipment', slot: 'flasks', category: 'magic_unid' },
+  { id: 'e_oc_q', label: 'Quality', section: 'Other Charms', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'charms', category: 'salvaging' },
+  { id: 'e_oc_hil', label: 'High iLevel', section: 'Other Charms', defaultCol: 'E', rarityColor: 'normal', type: 'other_equipment', slot: 'charms', category: 'crafting' },
+  { id: 'e_oi_ngold', label: 'Normal Gold Stacks', section: 'Other Items', defaultCol: 'E', rarityColor: 'rare', type: 'other_items', category: 'regular', groupKey: 'gold' },
+  { id: 'e_oi_nver', label: 'Normal Verisium Stacks', section: 'Other Items', defaultCol: 'E', rarityColor: 'normal', type: 'other_items', category: 'regular' }
+];
+
+const TYPE_OPTIONS: Array<{ key: TypeFilter; label: string }> = [
+  { key: 'all', label: 'All' },
+  { key: 'fav_equipment', label: 'Favourite Equipment' },
+  { key: 'other_equipment', label: 'Other Equipment' },
+  { key: 'waystones', label: 'Waystones' },
+  { key: 'other_items', label: 'Other Items' }
+];
+
+const SLOT_OPTIONS: Array<{ key: SlotFilter; label: string }> = [
+  { key: 'all', label: 'All' },
+  { key: 'gear', label: 'Gear' },
+  { key: 'jewellery', label: 'Jewellery' },
+  { key: 'jewels', label: 'Jewels' },
+  { key: 'flasks', label: 'Flasks' },
+  { key: 'charms', label: 'Charms' }
+];
+
+const CATEGORY_OPTIONS: Array<{ key: CategoryFilter; label: string }> = [
+  { key: 'all', label: 'All' },
+  { key: 'regular', label: 'Regular' },
+  { key: 'rare_unid', label: 'Rare Unidentified' },
+  { key: 'magic_unid', label: 'Magic Unidentified' },
+  { key: 'crafting', label: 'Crafting' },
+  { key: 'identified', label: 'Identified' },
+  { key: 'leveling', label: 'Leveling' },
+  { key: 'salvaging', label: 'Salvaging' }
+];
+
+const PINS_KEY = 'poe2_items_tab_pins_v1';
+const MODE_KEY = 'poe2_items_tab_mode_v1';
+
+interface SavedStyle {
+  hidden: boolean;
+  customStyle: CustomItemStyle;
+}
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const SimpleDropdown: React.FC<{
+  label: string;
+  value: string;
+  options: Array<{ key: string; label: string }>;
+  onChange: (key: string) => void;
+  minWidth?: number;
+}> = ({ label, value, options, onChange, minWidth = 130 }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener('mousedown', onOutside);
+    return () => window.removeEventListener('mousedown', onOutside);
+  }, [open]);
+
+  const currentLabel = options.find((o) => o.key === value)?.label ?? 'All';
+
+  return (
+    <div className="ut-cat-dd-wrap" ref={ref}>
+      <span className="tl-type-label">{label}</span>
+      <button
+        type="button"
+        className={`ut-cat-dd-trigger ${open ? 'is-open' : ''}`}
+        style={{ minWidth }}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span>{currentLabel}</span>
+        <ChevronDown size={13} />
+      </button>
+      {open && (
+        <div className="ut-cat-dd-menu" style={{ minWidth: Math.max(minWidth, 165) }}>
+          {options.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={`ut-cat-dd-opt ${value === opt.key ? 'is-selected' : ''}`}
+              onClick={() => {
+                onChange(opt.key);
+                setOpen(false);
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+type ModalTarget =
+  | { kind: 'col'; colKey: ItemColKey }
+  | { kind: 'gearTier'; tierId: GearTierId }
+  | { kind: 'baseRarity'; rarity: 'normal' | 'magic' };
+
+const DEFAULT_NORMAL_HIGHLIGHT: SelectedBaseHighlightConfig = {
+  enabled: true,
+  minItemLevel: 80,
+  customStyle: {
+    fontSize: 38,
+    textColor: [242, 244, 248, 255],
+    borderColor: [255, 215, 75, 255],
+    backgroundColor: [30, 36, 48, 242],
+    playEffect: 'White Temp',
+    minimapIcon: { size: 1, color: 'White', shape: 'Square' },
+    alertSound: { id: 2, volume: 220 }
+  }
+};
+
+const DEFAULT_MAGIC_HIGHLIGHT: SelectedBaseHighlightConfig = {
+  enabled: true,
+  minItemLevel: 80,
+  customStyle: {
+    fontSize: 38,
+    textColor: [136, 170, 255, 255],
+    borderColor: [90, 170, 255, 255],
+    backgroundColor: [16, 30, 68, 242],
+    playEffect: 'Blue Temp',
+    minimapIcon: { size: 1, color: 'Blue', shape: 'Diamond' },
+    alertSound: { id: 2, volume: 220 }
+  }
+};
+
+export const ItemsTierTab: React.FC<Props> = ({
+  config,
+  busy,
+  onSaveConfig,
+  onSavePresets,
+  onGenerateFilter
+}) => {
+  const [query, setQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
+  const [slotFilter, setSlotFilter] = useState<SlotFilter>('all');
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
+  const [mode, setMode] = useState<TieringMode>(() => loadJson(MODE_KEY, 'subtle'));
+
+  const [pins] = useState<Record<string, ItemColKey>>(() => loadJson(PINS_KEY, {}));
+  const colStyles = config.filter.tierListStyles?.items ?? {};
+
+  const [headerPreview, setHeaderPreview] = useState<{ style: TierPreviewStyle; rect: DOMRect } | null>(null);
+  const [modalTarget, setModalTarget] = useState<ModalTarget | null>(null);
+
+  // Gear Tiers selector (T5 / T4 / T3 / T2 + Only Selected Tiers mode)
+  const DEFAULT_GEAR_TIERS: GearTierConfig[] = [
+    {
+      id: 'T5',
+      label: 'T5 — Топ моды',
+      minUnidentifiedTier: 5,
+      minItemLevel: 75,
+      action: 'Show',
+      onlyGoodBases: false,
+      fontSize: 43,
+      textColor: [255, 250, 120, 255],
+      borderColor: [255, 235, 40, 255],
+      backgroundColor: [135, 110, 10, 250],
+      playEffect: 'Yellow',
+      minimapIcon: { size: 0, color: 'Yellow', shape: 'Star' },
+      alertSound: { id: 1, volume: 300 }
+    },
+    {
+      id: 'T4',
+      label: 'T4 — Высокие моды',
+      minUnidentifiedTier: 4,
+      minItemLevel: 75,
+      action: 'Show',
+      onlyGoodBases: false,
+      fontSize: 40,
+      textColor: [255, 240, 100, 255],
+      borderColor: [235, 205, 30, 245],
+      backgroundColor: [95, 78, 10, 246],
+      playEffect: 'Yellow',
+      minimapIcon: { size: 1, color: 'Yellow', shape: 'Diamond' },
+      alertSound: { id: 2, volume: 250 }
+    },
+    {
+      id: 'T3',
+      label: 'T3 — Хорошие моды',
+      minUnidentifiedTier: 3,
+      minItemLevel: 75,
+      action: 'Show',
+      onlyGoodBases: true,
+      fontSize: 38,
+      textColor: [245, 225, 110, 255],
+      borderColor: [180, 155, 35, 225],
+      backgroundColor: [60, 50, 10, 238],
+      playEffect: 'Yellow Temp',
+      minimapIcon: { size: 2, color: 'Yellow', shape: 'Diamond' },
+      alertSound: { id: 2, volume: 180 }
+    },
+    {
+      id: 'T2',
+      label: 'T2 — Средние моды',
+      minUnidentifiedTier: 2,
+      minItemLevel: 65,
+      action: 'Show',
+      onlyGoodBases: true,
+      fontSize: 35,
+      textColor: [220, 205, 115, 255],
+      borderColor: [110, 98, 40, 180],
+      backgroundColor: [24, 22, 8, 225],
+      playEffect: '',
+      minimapIcon: null,
+      alertSound: { id: 2, volume: 0 }
+    }
+  ];
+
+  const [draftGearTiers, setDraftGearTiers] = useState<GearTierConfig[]>(
+    config.filter.gearTiers && config.filter.gearTiers.length > 0
+      ? config.filter.gearTiers
+      : DEFAULT_GEAR_TIERS
+  );
+  const [onlySelectedTiers, setOnlySelectedTiers] = useState<boolean>(
+    Boolean(config.filter.gearRules?.onlySelectedGearTiers)
+  );
+  const [selectedNormalBases, setSelectedNormalBases] = useState<string[]>(
+    config.filter.gearRules?.selectedNormalBases ?? []
+  );
+  const [normalPickerOpen, setNormalPickerOpen] = useState(true);
+  const [normalCatalog, setNormalCatalog] = useState<Array<{ baseType: string; ruName?: string; group: string }>>([]);
+  const [normalSearch, setNormalSearch] = useState('');
+  const [onlySelectedBasesView, setOnlySelectedBasesView] = useState(false);
+
+  const [normalHighlight, setNormalHighlight] = useState<SelectedBaseHighlightConfig>(
+    config.filter.gearRules?.normalBaseHighlight ?? DEFAULT_NORMAL_HIGHLIGHT
+  );
+  const [magicHighlight, setMagicHighlight] = useState<SelectedBaseHighlightConfig>(
+    config.filter.gearRules?.magicBaseHighlight ?? DEFAULT_MAGIC_HIGHLIGHT
+  );
+
+  useEffect(() => {
+    if (config.filter.gearTiers && config.filter.gearTiers.length > 0) {
+      setDraftGearTiers(config.filter.gearTiers);
+    }
+  }, [config.filter.gearTiers]);
+
+  useEffect(() => {
+    setOnlySelectedTiers(Boolean(config.filter.gearRules?.onlySelectedGearTiers));
+    setSelectedNormalBases(config.filter.gearRules?.selectedNormalBases ?? []);
+    if (config.filter.gearRules?.normalBaseHighlight) {
+      setNormalHighlight(config.filter.gearRules.normalBaseHighlight);
+    }
+    if (config.filter.gearRules?.magicBaseHighlight) {
+      setMagicHighlight(config.filter.gearRules.magicBaseHighlight);
+    }
+  }, [
+    config.filter.gearRules?.onlySelectedGearTiers,
+    config.filter.gearRules?.selectedNormalBases,
+    config.filter.gearRules?.normalBaseHighlight,
+    config.filter.gearRules?.magicBaseHighlight
+  ]);
+
+  useEffect(() => {
+    if (!normalPickerOpen || normalCatalog.length > 0) return;
+    void fetch('/api/catalog/bases?group=all&limit=1200')
+      .then((r) => r.json())
+      .then((data) => {
+        const list = (data.items ?? []).map((x: { baseType: string; ruName?: string; group: string }) => ({
+          baseType: x.baseType,
+          ruName: x.ruName,
+          group: x.group
+        }));
+        setNormalCatalog(list);
+      })
+      .catch(() => {});
+  }, [normalPickerOpen, normalCatalog.length]);
+
+  const baseColumns = useMemo(() => {
+    const q = normalSearch.trim().toLowerCase();
+    const selSet = new Set(selectedNormalBases.map((b) => b.toLowerCase()));
+    const weapon: Array<{ baseType: string; ruName?: string; group: string }> = [];
+    const armour: Array<{ baseType: string; ruName?: string; group: string }> = [];
+    const accessory: Array<{ baseType: string; ruName?: string; group: string }> = [];
+
+    for (const row of normalCatalog) {
+      if (onlySelectedBasesView && !selSet.has(row.baseType.toLowerCase())) continue;
+      if (q && !`${row.baseType} ${row.ruName ?? ''}`.toLowerCase().includes(q)) continue;
+      if (row.group === 'weapon') weapon.push(row);
+      else if (row.group === 'armour') armour.push(row);
+      else if (row.group === 'accessory') accessory.push(row);
+    }
+
+    const byName = (a: { baseType: string }, b: { baseType: string }) =>
+      a.baseType.localeCompare(b.baseType);
+    weapon.sort(byName);
+    armour.sort(byName);
+    accessory.sort(byName);
+
+    return { weapon, armour, accessory };
+  }, [normalCatalog, normalSearch, onlySelectedBasesView, selectedNormalBases]);
+
+  const saveGearSettings = async (
+    nextTiers: GearTierConfig[],
+    nextOnlySelected: boolean,
+    nextNormalBases: string[],
+    nextNormalHl: SelectedBaseHighlightConfig = normalHighlight,
+    nextMagicHl: SelectedBaseHighlightConfig = magicHighlight
+  ) => {
+    setDraftGearTiers(nextTiers);
+    setOnlySelectedTiers(nextOnlySelected);
+    setSelectedNormalBases(nextNormalBases);
+    setNormalHighlight(nextNormalHl);
+    setMagicHighlight(nextMagicHl);
+    await onSaveConfig({
+      filter: {
+        ...config.filter,
+        useTierListMode: true,
+        gearTiers: nextTiers,
+        gearRules: {
+          ...(config.filter.gearRules ?? {}),
+          onlySelectedGearTiers: nextOnlySelected,
+          selectedNormalBases: nextNormalBases,
+          normalBaseHighlight: nextNormalHl,
+          magicBaseHighlight: nextMagicHl
+        }
+      }
+    });
+    await onGenerateFilter();
+  };
+
+  const toggleNormalBase = (baseType: string) => {
+    const exists = selectedNormalBases.some((x) => x.toLowerCase() === baseType.toLowerCase());
+    const next = exists
+      ? selectedNormalBases.filter((x) => x.toLowerCase() !== baseType.toLowerCase())
+      : [...selectedNormalBases, baseType];
+    void saveGearSettings(draftGearTiers, onlySelectedTiers, next);
+  };
+
+  const applyGearTierPreset = (showIds: GearTierId[]) => {
+    const set = new Set(showIds);
+    const nextTiers = draftGearTiers.map((gt) => ({
+      ...gt,
+      action: set.has(gt.id) ? ('Show' as const) : ('Hide' as const)
+    }));
+    void saveGearSettings(nextTiers, true, selectedNormalBases);
+  };
+
+  const handleSaveGearAndBases = async () => {
+    await saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases);
+  };
+
+  const saveColStyles = async (next: Partial<Record<ItemColKey, SavedStyle>>) => {
+    await onSaveConfig({
+      filter: {
+        ...config.filter,
+        useTierListMode: true,
+        tierListStyles: {
+          ...(config.filter.tierListStyles ?? {}),
+          items: next
+        }
+      }
+    });
+    await onGenerateFilter();
+  };
+
+  const filteredEntries = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return DEFAULT_RULES.filter((e) => {
+      if (typeFilter !== 'all' && e.type !== typeFilter) return false;
+      if (slotFilter !== 'all' && e.slot !== slotFilter) return false;
+      if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
+      if (q && !`${e.label} ${e.section}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [query, typeFilter, slotFilter, categoryFilter]);
+
+  const columns = useMemo(() => {
+    const map: Record<ItemColKey, Array<{ section: string; items: ItemRuleEntry[] }>> = {
+      S: [],
+      A: [],
+      B: [],
+      C: [],
+      D: [],
+      E: []
+    };
+    const temp = new Map<ItemColKey, Map<string, ItemRuleEntry[]>>();
+    for (const c of COL_ORDER) temp.set(c, new Map());
+
+    for (const entry of filteredEntries) {
+      const col = pins[entry.id] ?? entry.defaultCol;
+      const secMap = temp.get(col)!;
+      const arr = secMap.get(entry.section) ?? [];
+      arr.push(entry);
+      secMap.set(entry.section, arr);
+    }
+
+    for (const c of COL_ORDER) {
+      const secMap = temp.get(c)!;
+      map[c] = Array.from(secMap.entries()).map(([section, items]) => ({ section, items }));
+    }
+    return map;
+  }, [filteredEntries, pins]);
+
+  const handleApplyModal = async (res: StyleEditorModalResult) => {
+    if (!modalTarget) return;
+    if (modalTarget.kind === 'baseRarity') {
+      const isNormal = modalTarget.rarity === 'normal';
+      const baseDef = isNormal ? DEFAULT_NORMAL_HIGHLIGHT : DEFAULT_MAGIC_HIGHLIGHT;
+      const cur = isNormal ? normalHighlight : magicHighlight;
+      const nextCfg: SelectedBaseHighlightConfig = {
+        enabled: !res.hidden,
+        minItemLevel: cur.minItemLevel,
+        customStyle: {
+          fontSize: res.fullStyle.fontSize,
+          textColor: res.fullStyle.textColor,
+          borderColor: res.fullStyle.borderColor,
+          backgroundColor: res.fullStyle.backgroundColor,
+          playEffect: res.fullStyle.playEffect ?? '',
+          minimapIcon: res.fullStyle.minimapIcon ?? null,
+          alertSound: res.fullStyle.alertSound ?? null,
+          disableDropSound: res.fullStyle.disableDropSound
+        }
+      };
+      if (isNormal) {
+        await saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, nextCfg, magicHighlight);
+      } else {
+        await saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, normalHighlight, {
+          ...nextCfg,
+          enabled: !res.hidden && (nextCfg.customStyle.textColor ? true : baseDef.enabled)
+        });
+      }
+      setModalTarget(null);
+      return;
+    }
+    if (modalTarget.kind === 'gearTier') {
+      const nextTiers = draftGearTiers.map((gt) =>
+        gt.id === modalTarget.tierId
+          ? {
+              ...gt,
+              action: res.hidden ? ('Hide' as const) : ('Show' as const),
+              fontSize: res.fullStyle.fontSize,
+              textColor: res.fullStyle.textColor,
+              borderColor: res.fullStyle.borderColor,
+              backgroundColor: res.fullStyle.backgroundColor,
+              playEffect: res.fullStyle.playEffect ?? '',
+              minimapIcon: res.fullStyle.minimapIcon ?? null,
+              alertSound: res.fullStyle.alertSound ?? null
+            }
+          : gt
+      );
+      await saveGearSettings(nextTiers, onlySelectedTiers, selectedNormalBases);
+      setModalTarget(null);
+      return;
+    }
+    await saveColStyles({
+      ...colStyles,
+      [modalTarget.colKey]: { hidden: res.hidden, customStyle: res.customStyle }
+    });
+    setModalTarget(null);
+  };
+
+  const handleResetModal = async () => {
+    if (!modalTarget) return;
+    if (modalTarget.kind === 'baseRarity') {
+      if (modalTarget.rarity === 'normal') {
+        await saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, DEFAULT_NORMAL_HIGHLIGHT, magicHighlight);
+      } else {
+        await saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, normalHighlight, DEFAULT_MAGIC_HIGHLIGHT);
+      }
+      setModalTarget(null);
+      return;
+    }
+    if (modalTarget.kind === 'gearTier') {
+      const def = DEFAULT_GEAR_TIERS.find((t) => t.id === modalTarget.tierId);
+      if (def) {
+        const nextTiers = draftGearTiers.map((gt) => (gt.id === modalTarget.tierId ? def : gt));
+        await saveGearSettings(nextTiers, onlySelectedTiers, selectedNormalBases);
+      }
+      setModalTarget(null);
+      return;
+    }
+    const next = { ...colStyles };
+    delete next[modalTarget.colKey];
+    await saveColStyles(next);
+    setModalTarget(null);
+  };
+
+  const modalProps = (() => {
+    if (!modalTarget) return null;
+    if (modalTarget.kind === 'baseRarity') {
+      const isNormal = modalTarget.rarity === 'normal';
+      const hl = isNormal ? normalHighlight : magicHighlight;
+      const def = isNormal ? DEFAULT_NORMAL_HIGHLIGHT : DEFAULT_MAGIC_HIGHLIGHT;
+      const cs = hl.customStyle;
+      return {
+        targetName: isNormal ? 'ОБЫЧНЫЕ БАЗЫ (NORMAL)' : 'ВОЛШЕБНЫЕ БАЗЫ (MAGIC)',
+        previewLabel: selectedNormalBases[0] ?? (isNormal ? 'Gold Ring (Normal)' : 'Gold Ring (Magic)'),
+        subtitle: `Подсветка выбранных ${isNormal ? 'обычных (белых)' : 'волшебных (синих)'} баз (ilvl ≥ ${hl.minItemLevel})`,
+        initialHidden: !hl.enabled,
+        initialStyle: {
+          fontSize: cs.fontSize ?? def.customStyle.fontSize!,
+          textColor: cs.textColor ?? def.customStyle.textColor!,
+          borderColor: cs.borderColor ?? def.customStyle.borderColor!,
+          backgroundColor: cs.backgroundColor ?? def.customStyle.backgroundColor!,
+          playEffect: cs.playEffect ?? def.customStyle.playEffect,
+          minimapIcon: cs.minimapIcon !== undefined ? cs.minimapIcon : def.customStyle.minimapIcon ?? null,
+          alertSound: cs.alertSound !== undefined ? cs.alertSound : def.customStyle.alertSound ?? null,
+          disableDropSound: cs.disableDropSound ?? false
+        },
+        initialOverrideFlags: null,
+        hasCustomOverride: true
+      };
+    }
+    if (modalTarget.kind === 'gearTier') {
+      const gt = draftGearTiers.find((t) => t.id === modalTarget.tierId);
+      if (!gt) return null;
+      return {
+        targetName: `GEAR ${gt.id} (UNIDENTIFIED TIER ${gt.minUnidentifiedTier})`,
+        previewLabel: `Storm Dagger (Tier ${gt.minUnidentifiedTier})`,
+        subtitle: `Полный стиль для ${gt.id}: цвет, рамка, фон, размер, луч, иконка и звук (ilvl ≥ ${gt.minItemLevel})`,
+        initialHidden: gt.action === 'Hide',
+        initialStyle: {
+          fontSize: gt.fontSize,
+          textColor: gt.textColor,
+          borderColor: gt.borderColor,
+          backgroundColor: gt.backgroundColor,
+          playEffect: gt.playEffect || undefined,
+          minimapIcon: gt.minimapIcon ?? null,
+          alertSound: gt.alertSound ?? null,
+          disableDropSound: false
+        },
+        initialOverrideFlags: null,
+        hasCustomOverride: true
+      };
+    }
+    const meta = COL_META[modalTarget.colKey];
+    const saved = colStyles[modalTarget.colKey];
+    const cs = saved?.customStyle;
+    return {
+      targetName: meta.label.toUpperCase(),
+      previewLabel: modalTarget.colKey === 'S' ? 'Excellent Exceptional' : 'Rare, T5',
+      subtitle: `Стиль всего столбца ${meta.label}`,
+      initialHidden: saved?.hidden ?? false,
+      initialStyle: {
+        fontSize: cs?.fontSize ?? meta.defaultStyle.fontSize,
+        textColor: cs?.textColor ?? meta.defaultStyle.textColor,
+        borderColor: cs?.borderColor ?? meta.defaultStyle.borderColor,
+        backgroundColor: cs?.backgroundColor ?? meta.defaultStyle.backgroundColor,
+        playEffect: cs?.playEffect !== undefined ? cs.playEffect : meta.defaultStyle.playEffect,
+        minimapIcon:
+          cs?.minimapIcon !== undefined ? cs.minimapIcon : meta.defaultStyle.minimapIcon ?? null,
+        alertSound:
+          cs?.alertSound !== undefined ? cs.alertSound : meta.defaultStyle.alertSound ?? null,
+        disableDropSound: cs?.disableDropSound
+      },
+      initialOverrideFlags: cs ?? null,
+      hasCustomOverride: Boolean(saved)
+    };
+  })();
+
+  return (
+    <div className="tl-root">
+      {/* Toolbar (matching Screenshots 1, 4, 5, 6) */}
+      <div className="tl-toolbar">
+        <div className="tl-toolbar-left">
+          <div className="tl-search-wrap">
+            <Search size={14} className="tl-search-icon" />
+            <input
+              type="text"
+              className="tl-search"
+              placeholder="Search by name or type"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query && (
+              <button type="button" className="tl-search-clear" onClick={() => setQuery('')}>
+                <X size={13} />
+              </button>
+            )}
+          </div>
+
+          <SimpleDropdown
+            label="Type"
+            value={typeFilter}
+            options={TYPE_OPTIONS}
+            minWidth={128}
+            onChange={(v) => setTypeFilter(v as TypeFilter)}
+          />
+
+          <SimpleDropdown
+            label="Equipment Slot"
+            value={slotFilter}
+            options={SLOT_OPTIONS}
+            minWidth={120}
+            onChange={(v) => setSlotFilter(v as SlotFilter)}
+          />
+
+          <SimpleDropdown
+            label="Equipment Category"
+            value={categoryFilter}
+            options={CATEGORY_OPTIONS}
+            minWidth={130}
+            onChange={(v) => setCategoryFilter(v as CategoryFilter)}
+          />
+        </div>
+
+        <div className="tl-toolbar-right">
+          <div className="tl-mode-wrap">
+            <span className="tl-mode-label">
+              Change tiering Mode <HelpCircle size={12} className="tl-help-icon" />
+            </span>
+            <div className="it-mode-seg">
+              <button
+                type="button"
+                className={mode === 'subtle' ? 'active' : ''}
+                onClick={() => {
+                  setMode('subtle');
+                  try {
+                    window.localStorage.setItem(MODE_KEY, JSON.stringify('subtle'));
+                  } catch {
+                    // ignore
+                  }
+                }}
+              >
+                Subtle
+              </button>
+              <button
+                type="button"
+                className={mode === 'tiered' ? 'active' : ''}
+                onClick={() => {
+                  setMode('tiered');
+                  try {
+                    window.localStorage.setItem(MODE_KEY, JSON.stringify('tiered'));
+                  } catch {
+                    // ignore
+                  }
+                }}
+              >
+                Tiered
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Gear Tier Visibility & Normal Bases Control Panel */}
+      <div className="it-ctrl-card">
+        <div className="it-ctrl-top">
+          <div className="it-ctrl-left">
+            <span className="it-ctrl-title">
+              <ShieldCheck size={15} color="#f2ca74" />
+              Выбор тиров шмоток на полу
+            </span>
+            <label className="it-only-toggle" title="Скрывать всё оружие и броню, кроме отмеченных тиров (T5–T2) и выбранных обычных баз">
+              <input
+                type="checkbox"
+                checked={onlySelectedTiers}
+                onChange={(e) => void saveGearSettings(draftGearTiers, e.target.checked, selectedNormalBases)}
+              />
+              <span>Только выбранные тиры (скрывать остальной шмот)</span>
+            </label>
+          </div>
+          <div className="it-ctrl-presets">
+            <button type="button" className="btn sm" onClick={() => applyGearTierPreset(['T5', 'T4'])}>
+              Только T5–T4
+            </button>
+            <button type="button" className="btn sm" onClick={() => applyGearTierPreset(['T5', 'T4', 'T3'])}>
+              T5–T3
+            </button>
+            <button type="button" className="btn sm" onClick={() => applyGearTierPreset(['T5', 'T4', 'T3', 'T2'])}>
+              T5–T2
+            </button>
+            <button type="button" className="btn sm" onClick={() => applyGearTierPreset([])}>
+              Скрыть все тиры
+            </button>
+            <button type="button" className="btn primary sm" disabled={busy} onClick={() => void handleSaveGearAndBases()}>
+              <Save size={13} />
+              Применить к .filter
+            </button>
+          </div>
+        </div>
+
+        <div className="it-tiers-grid">
+          {draftGearTiers.map((gt, idx) => {
+            const active = gt.action === 'Show';
+            const beamLabel = gt.playEffect?.trim() || 'Нет';
+            const iconLabel = gt.minimapIcon ? `${gt.minimapIcon.color} ${gt.minimapIcon.shape}` : 'Нет';
+            const soundLabel = gt.alertSound && gt.alertSound.volume > 0 ? `#${gt.alertSound.id} (${gt.alertSound.volume})` : 'Тихо';
+            const previewFontPx = Math.max(11, Math.min(16, Math.round(gt.fontSize * 0.36)));
+
+            return (
+              <div key={gt.id} className={`it-tier-card ${active ? 'is-on' : 'is-off'}`}>
+                <div className="it-tier-card-top">
+                  <button
+                    type="button"
+                    className="it-tier-toggle"
+                    onClick={() => {
+                      const next = [...draftGearTiers];
+                      next[idx] = { ...gt, action: active ? 'Hide' : 'Show' };
+                      void saveGearSettings(next, active ? true : onlySelectedTiers, selectedNormalBases);
+                    }}
+                    title={active ? `Скрыть ${gt.id}` : `Показывать ${gt.id}`}
+                  >
+                    <span className="it-tier-check">{active ? <Check size={12} /> : null}</span>
+                    <strong>{gt.id}</strong>
+                    <span className="it-tier-sub">
+                      {gt.label.replace(/^T\d\s*—\s*/i, '').replace(/\s*\(.*$/, '')}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn sm it-tier-style-btn"
+                    onClick={() => setModalTarget({ kind: 'gearTier', tierId: gt.id })}
+                    title={`Настроить цвет, рамку, фон, луч, иконку и звук для ${gt.id}`}
+                  >
+                    <Pencil size={11} />
+                    Цвет / Стиль
+                  </button>
+                </div>
+
+                {/* Live in-game drop label preview */}
+                <button
+                  type="button"
+                  className="it-tier-preview-box"
+                  onClick={() => setModalTarget({ kind: 'gearTier', tierId: gt.id })}
+                  title="Кликни, чтобы открыть полный редактор стиля (текст, рамка, фон, размер, луч, иконка, звук)"
+                >
+                  <span
+                    className="it-tier-preview-pill"
+                    style={{
+                      fontSize: `${previewFontPx}px`,
+                      color: rgbaCss(gt.textColor),
+                      borderColor: rgbaCss(gt.borderColor),
+                      backgroundColor: rgbaCss(gt.backgroundColor),
+                      opacity: active ? 1 : 0.35,
+                      textDecoration: active ? 'none' : 'line-through'
+                    }}
+                  >
+                    Item (Tier {gt.minUnidentifiedTier})
+                  </span>
+                </button>
+
+                <div className="it-tier-card-meta">
+                  <span title="Луч света">Луч: <strong>{beamLabel}</strong></span>
+                  <span title="Иконка на миникарте">Иконка: <strong>{iconLabel}</strong></span>
+                  <span title="Звук дропа">Звук: <strong>{soundLabel}</strong></span>
+                </div>
+
+                <div className="it-tier-card-bottom">
+                  <label className="it-tier-ilvl" title={`Минимальный ItemLevel для ${gt.id}`}>
+                    <span>ilvl ≥</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={86}
+                      value={gt.minItemLevel}
+                      onChange={(e) => {
+                        const next = [...draftGearTiers];
+                        next[idx] = {
+                          ...gt,
+                          minItemLevel: Math.max(1, Math.min(86, Number(e.target.value) || 1))
+                        };
+                        setDraftGearTiers(next);
+                      }}
+                    />
+                  </label>
+
+                  <label className="it-tier-good" title="Если включено — показывать этот тир только на топовых базах">
+                    <input
+                      type="checkbox"
+                      checked={gt.onlyGoodBases}
+                      onChange={(e) => {
+                        const next = [...draftGearTiers];
+                        next[idx] = { ...gt, onlyGoodBases: e.target.checked };
+                        void saveGearSettings(next, onlySelectedTiers, selectedNormalBases);
+                      }}
+                    />
+                    <span>Только топ базы</span>
+                  </label>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Selected Normal & Magic Bases Picker (3 columns with icons + independent Normal/Magic style cards) */}
+        <div className="it-normal-section">
+          <div className="it-normal-head-row">
+            <button
+              type="button"
+              className="it-normal-header"
+              onClick={() => setNormalPickerOpen((v) => !v)}
+            >
+              <ChevronRight size={14} style={{ transform: normalPickerOpen ? 'rotate(90deg)' : 'none', transition: 'transform 0.14s' }} />
+              <span>Выбранные базы для подсветки (Normal и Magic)</span>
+              <span className="it-normal-badge tabular">{selectedNormalBases.length}</span>
+            </button>
+            {selectedNormalBases.length > 0 && (
+              <button
+                type="button"
+                className="btn sm"
+                onClick={() => void saveGearSettings(draftGearTiers, onlySelectedTiers, [])}
+              >
+                Очистить ({selectedNormalBases.length})
+              </button>
+            )}
+          </div>
+
+          {/* Independent Normal & Magic Style/Level Editor Cards */}
+          <div className="it-rarity-hl-grid">
+            {([
+              ['normal', 'Обычные базы (Normal)', normalHighlight, DEFAULT_NORMAL_HIGHLIGHT],
+              ['magic', 'Волшебные базы (Magic / Синие)', magicHighlight, DEFAULT_MAGIC_HIGHLIGHT]
+            ] as const).map(([key, title, hl, def]) => {
+              const cs = hl.customStyle;
+              const txt = cs.textColor ?? def.customStyle.textColor!;
+              const brd = cs.borderColor ?? def.customStyle.borderColor!;
+              const bg = cs.backgroundColor ?? def.customStyle.backgroundColor!;
+              const fontPx = Math.max(11, Math.min(16, Math.round((cs.fontSize ?? 38) * 0.36)));
+              const beam = cs.playEffect?.trim() || 'Нет';
+              const ico = cs.minimapIcon ? `${cs.minimapIcon.color} ${cs.minimapIcon.shape}` : 'Нет';
+              const snd = cs.alertSound && cs.alertSound.volume > 0 ? `#${cs.alertSound.id} (${cs.alertSound.volume})` : 'Тихо';
+
+              const patchHl = (patch: Partial<SelectedBaseHighlightConfig>) => {
+                const next = { ...hl, ...patch };
+                if (key === 'normal') {
+                  void saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, next, magicHighlight);
+                } else {
+                  void saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, normalHighlight, next);
+                }
+              };
+
+              return (
+                <div key={key} className={`it-tier-card ${hl.enabled ? 'is-on' : 'is-off'} ${key === 'magic' ? 'is-magic' : ''}`}>
+                  <div className="it-tier-card-top">
+                    <button
+                      type="button"
+                      className="it-tier-toggle"
+                      onClick={() => patchHl({ enabled: !hl.enabled })}
+                    >
+                      <span className="it-tier-check">{hl.enabled ? <Check size={12} /> : null}</span>
+                      <strong>{title}</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm it-tier-style-btn"
+                      onClick={() => setModalTarget({ kind: 'baseRarity', rarity: key })}
+                    >
+                      <Pencil size={11} />
+                      Цвет / Стиль
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="it-tier-preview-box"
+                    onClick={() => setModalTarget({ kind: 'baseRarity', rarity: key })}
+                  >
+                    <span
+                      className="it-tier-preview-pill"
+                      style={{
+                        fontSize: `${fontPx}px`,
+                        color: rgbaCss(txt),
+                        borderColor: rgbaCss(brd),
+                        backgroundColor: rgbaCss(bg),
+                        opacity: hl.enabled ? 1 : 0.35,
+                        textDecoration: hl.enabled ? 'none' : 'line-through'
+                      }}
+                    >
+                      {selectedNormalBases[0] ?? 'Selected Base'} ({key === 'normal' ? 'Normal' : 'Magic'})
+                    </span>
+                  </button>
+
+                  <div className="it-tier-card-meta">
+                    <span>Луч: <strong>{beam}</strong></span>
+                    <span>Иконка: <strong>{ico}</strong></span>
+                    <span>Звук: <strong>{snd}</strong></span>
+                  </div>
+
+                  <div className="it-tier-card-bottom">
+                    <label className="it-tier-ilvl">
+                      <span>ilvl ≥</span>
+                      <input
+                        type="number"
+                        min={0}
+                        max={86}
+                        value={hl.minItemLevel}
+                        onChange={(e) => {
+                          const v = Math.max(0, Math.min(86, Number(e.target.value) || 0));
+                          if (key === 'normal') setNormalHighlight((p) => ({ ...p, minItemLevel: v }));
+                          else setMagicHighlight((p) => ({ ...p, minItemLevel: v }));
+                        }}
+                      />
+                    </label>
+                    <span className="muted" style={{ fontSize: '0.73rem' }}>
+                      {hl.minItemLevel > 0 ? `С ${hl.minItemLevel} уровня` : 'Любой уровень'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {selectedNormalBases.length > 0 && (
+            <div className="it-selected-chips">
+              {selectedNormalBases.map((base) => (
+                <button
+                  key={base}
+                  type="button"
+                  className="it-base-chip selected"
+                  onClick={() => toggleNormalBase(base)}
+                  title="Нажми, чтобы убрать базу"
+                >
+                  <NormalBaseIcon subtype={base} size={14} />
+                  <span>{base}</span>
+                  <X size={11} />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {normalPickerOpen && (
+            <div className="it-normal-picker">
+              <div className="it-normal-toolbar">
+                <div className="tl-search-wrap" style={{ flex: '1 1 260px' }}>
+                  <Search size={13} className="tl-search-icon" />
+                  <input
+                    type="text"
+                    className="tl-search"
+                    placeholder="Поиск базы (на русском или английском)..."
+                    value={normalSearch}
+                    onChange={(e) => setNormalSearch(e.target.value)}
+                  />
+                  {normalSearch && (
+                    <button type="button" className="tl-search-clear" onClick={() => setNormalSearch('')}>
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+                <label className="it-only-toggle">
+                  <input
+                    type="checkbox"
+                    checked={onlySelectedBasesView}
+                    onChange={(e) => setOnlySelectedBasesView(e.target.checked)}
+                  />
+                  <span>Только выбранные ({selectedNormalBases.length})</span>
+                </label>
+              </div>
+
+              {/* 3-Column List with Icons: Weapon / Armour / Jewellery */}
+              <div className="it-bases-3col">
+                {([
+                  ['weapon', 'Оружие (Weapon)', baseColumns.weapon],
+                  ['armour', 'Броня (Armour)', baseColumns.armour],
+                  ['accessory', 'Бижутерия (Jewellery)', baseColumns.accessory]
+                ] as const).map(([colKey, colTitle, rows]) => (
+                  <div key={colKey} className="it-base-col">
+                    <div className="it-base-col-head">
+                      <span>{colTitle}</span>
+                      <span className="it-base-col-count tabular">{rows.length}</span>
+                    </div>
+                    <div className="it-base-col-list">
+                      {rows.length === 0 ? (
+                        <div className="it-base-col-empty">
+                          {normalCatalog.length === 0 ? 'Загрузка...' : 'Пусто'}
+                        </div>
+                      ) : (
+                        rows.map((row) => {
+                          const isSelected = selectedNormalBases.some(
+                            (b) => b.toLowerCase() === row.baseType.toLowerCase()
+                          );
+                          return (
+                            <button
+                              key={row.baseType}
+                              type="button"
+                              className={`it-base-row ${isSelected ? 'selected' : ''}`}
+                              onClick={() => toggleNormalBase(row.baseType)}
+                            >
+                              <span className="it-base-row-icon">
+                                <NormalBaseIcon subtype={row.baseType} size={18} />
+                              </span>
+                              <span className="it-base-row-text">
+                                <span className="it-base-row-en">{row.baseType}</span>
+                                {row.ruName && row.ruName !== row.baseType && (
+                                  <span className="it-base-row-ru">{row.ruName}</span>
+                                )}
+                              </span>
+                              <span className="it-base-row-check">
+                                {isSelected && <Check size={13} />}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 6-Column Items Board */}
+      <div className="it-board">
+        {COL_ORDER.map((colKey) => {
+          const meta = COL_META[colKey];
+          const sections = columns[colKey];
+          const savedCol = colStyles[colKey];
+          const isHiddenCol = Boolean(savedCol?.hidden);
+          const colTextColor = savedCol?.customStyle.textColor
+            ? rgbaCss(savedCol.customStyle.textColor)
+            : undefined;
+
+          return (
+            <section key={colKey} className="tl-col">
+              <button
+                type="button"
+                className="tl-col-header"
+                style={{
+                  background: meta.headerBg,
+                  borderBottomColor: meta.borderHex
+                }}
+                onClick={() => {
+                  setHeaderPreview(null);
+                  setModalTarget({ kind: 'col', colKey });
+                }}
+                onMouseEnter={(e) => {
+                  const cs = savedCol?.customStyle;
+                  const sample = sections[0]?.items[0]?.label ?? (colKey === 'S' ? 'Excellent Exceptional' : 'Rare, T5');
+                  setHeaderPreview({
+                    rect: e.currentTarget.getBoundingClientRect(),
+                    style: {
+                      label: sample,
+                      hidden: isHiddenCol,
+                      fontSize: cs?.fontSize ?? meta.defaultStyle.fontSize,
+                      textColor: cs?.textColor ?? meta.defaultStyle.textColor,
+                      borderColor: cs?.borderColor ?? meta.defaultStyle.borderColor,
+                      backgroundColor: cs?.backgroundColor ?? meta.defaultStyle.backgroundColor,
+                      playEffect: cs?.playEffect !== undefined ? cs.playEffect : meta.defaultStyle.playEffect
+                    }
+                  });
+                }}
+                onMouseLeave={() => setHeaderPreview(null)}
+                title={`Изменить стиль ${meta.label.toUpperCase()}`}
+              >
+                <span className="tl-col-title">
+                  {meta.label}
+                  {meta.isEye ? (
+                    <Eye size={13} style={{ color: '#e2e8f0' }} />
+                  ) : (
+                    <span
+                      className="ut-diamond"
+                      style={{
+                        backgroundColor: meta.dotHex,
+                        boxShadow: `0 0 8px ${meta.dotHex}`
+                      }}
+                    />
+                  )}
+                </span>
+                <Pencil size={11} className="tl-edit-hint" />
+              </button>
+
+              <div className="tl-col-body">
+                {sections.length === 0 ? (
+                  <div className="tl-empty">Пусто</div>
+                ) : (
+                  sections.map((sec) => (
+                    <div key={sec.section} className="ut-cat-block">
+                      <div className="ut-cat-title">{sec.section}</div>
+                      <div className="it-items-list">
+                        {sec.items.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className={`it-item tl-item-readonly rarity-${entry.rarityColor} ${isHiddenCol ? 'is-hidden' : ''}`}
+                          >
+                            <span
+                              className="it-item-label"
+                              style={colTextColor ? { color: colTextColor } : undefined}
+                            >
+                              {entry.label}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+
+      {/* Tier Header Live Drop Preview */}
+      {headerPreview && (
+        <TierHeaderPreview style={headerPreview.style} anchorRect={headerPreview.rect} />
+      )}
+
+      {/* Change Style Modal */}
+      {modalTarget && modalProps && (
+        <StyleEditorModal
+          open
+          targetName={modalProps.targetName}
+          targetKind="tier"
+          previewLabel={modalProps.previewLabel}
+          subtitle={modalProps.subtitle}
+          initialHidden={modalProps.initialHidden}
+          initialStyle={modalProps.initialStyle}
+          initialOverrideFlags={modalProps.initialOverrideFlags}
+          hasCustomOverride={modalProps.hasCustomOverride}
+          presets={config.filter.stylePresets ?? []}
+          busy={busy}
+          onClose={() => setModalTarget(null)}
+          onApply={handleApplyModal}
+          onReset={modalProps.hasCustomOverride ? handleResetModal : undefined}
+          onSavePreset={async (preset) => {
+            await onSavePresets(upsertStylePreset(config.filter.stylePresets ?? [], preset));
+          }}
+        />
+      )}
+    </div>
+  );
+};

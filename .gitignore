@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data/
+output/
+*.log
+*.zip
+*.filter
+.DS_Store
+.poe-update-*/
+.env
+.env.*

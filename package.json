@@ -1,0 +1,33 @@
+{
+  "name": "poe2-market-filter",
+  "version": "1.0.0",
+  "description": "PoE 2 market-synced loot filter generator, clipboard price checker, and local Web UI",
+  "type": "module",
+  "scripts": {
+    "dev:server": "tsx watch src/index.ts",
+    "dev:web": "vite",
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "vite build",
+    "build": "npm run build:server && npm run build:web",
+    "start": "node dist/index.js",
+    "sync": "node dist/cli.js sync",
+    "sync:log": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/hourly-sync.ps1",
+    "schedule:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-hourly-task.ps1",
+    "schedule:remove": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/uninstall-hourly-task.ps1",
+    "test": "tsc -p tsconfig.json && node --test dist/test/parser.test.js dist/test/filter.test.js dist/test/market.test.js dist/test/trade.test.js dist/test/settingsBundle.test.js dist/test/githubUpdater.test.js"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.17",
+    "@types/react-dom": "^18.3.7",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}
