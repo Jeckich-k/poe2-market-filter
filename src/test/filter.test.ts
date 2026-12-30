@@ -1302,3 +1302,184 @@ test('custom editable gearTiers emit ordered UnidentifiedItemTier rules with cus
   assert.match(t5Block, /PlayEffect Purple/);
   assert.match(built.filterText.slice(t2Idx, t2Idx + 120), /Hide/);
 });
+
+test('strict selected-only mode highlights ONLY selected bases and hides all other gear and jewellery', () => {
+  const config = createDefaultConfig();
+  config.filter.strictness = 'soft';
+  config.filter.useTierListMode = true;
+  config.filter.tierListStyles = {
+    chanceBases: {
+      favourite: {
+        hidden: false,
+        customStyle: { fontSize: 42, playEffect: 'Orange' }
+      }
+    },
+    gearBases: {
+      master: { hidden: false, customStyle: { fontSize: 40 } },
+      elite: { hidden: false, customStyle: { fontSize: 38 } },
+      expert: { hidden: false, customStyle: { fontSize: 36 } },
+      advanced: { hidden: false, customStyle: { fontSize: 34 } },
+      basic: { hidden: false, customStyle: { fontSize: 32 } }
+    },
+    jewelleryBases: {
+      excellent: { hidden: false, customStyle: { fontSize: 40 }, minItemLevel: 80 },
+      good: { hidden: false, customStyle: { fontSize: 38 }, minItemLevel: 75 },
+      special: { hidden: false, customStyle: { fontSize: 36 }, minItemLevel: 65 }
+    },
+    items: {
+      S: { hidden: false, customStyle: { fontSize: 45 } },
+      A: { hidden: false, customStyle: { fontSize: 42 } }
+    }
+  };
+  config.filter.gearTiers = [
+    {
+      id: 'T5',
+      label: 'T5 Hidden',
+      minUnidentifiedTier: 5,
+      minItemLevel: 81,
+      action: 'Hide',
+      onlyGoodBases: false,
+      fontSize: 43,
+      textColor: [255, 250, 120, 255],
+      borderColor: [255, 235, 40, 255],
+      backgroundColor: [135, 110, 10, 250],
+      playEffect: 'Yellow',
+      minimapIcon: null,
+      alertSound: null
+    }
+  ];
+  config.filter.gearRules = {
+    ...config.filter.gearRules!,
+    onlySelectedGearTiers: true,
+    showMagicRareRings: true,
+    showChanceBases: true,
+    showAllNormal: true,
+    showAllMagic: true,
+    showAllRares: true,
+    minQualityPercent: 1,
+    minQualityIlvl: 75,
+    slotRules: {
+      rings: { enabled: true, minItemLevel: 80, rarity: 'all', onlyGoodBases: false }
+    },
+    selectedNormalBases: ['Warbow', 'Abyssal Cuirass', 'Utility Belt', 'Heavy Belt', 'Solar Amulet'],
+    normalBaseHighlight: {
+      enabled: true,
+      minItemLevel: 79,
+      customStyle: {
+        fontSize: 38,
+        textColor: [242, 244, 248, 255],
+        borderColor: [255, 215, 75, 255],
+        backgroundColor: [30, 36, 48, 242],
+        playEffect: 'White Temp'
+      }
+    },
+    magicBaseHighlight: {
+      enabled: true,
+      minItemLevel: 80,
+      customStyle: {
+        fontSize: 38,
+        textColor: [136, 170, 255, 255],
+        borderColor: [90, 170, 255, 255],
+        backgroundColor: [16, 30, 68, 242],
+        playEffect: 'Blue Temp'
+      }
+    }
+  };
+
+  const built = buildMarketFilter(config, createMockSnapshot());
+  assert.deepEqual(built.validationErrors, []);
+
+  // Selected Normal & Magic bases are emitted with exact ilvl thresholds
+  assert.match(built.filterText, /Items Tab: Selected Normal Base \[ilvl 79\+\]\r?\nShow\r?\n    Rarity == Normal\r?\n    ItemLevel >= 79\r?\n    BaseType == "Warbow" "Abyssal Cuirass" "Utility Belt" "Heavy Belt" "Solar Amulet"/);
+  assert.match(built.filterText, /Items Tab: Selected Magic Base \[ilvl 80\+\]\r?\nShow\r?\n    Rarity == Magic\r?\n    ItemLevel >= 80\r?\n    BaseType == "Warbow" "Abyssal Cuirass" "Utility Belt" "Heavy Belt" "Solar Amulet"/);
+
+  // Zero unselected gear/jewellery/socket/quality/chance/crafting/soft-fallback leaks
+  assert.doesNotMatch(built.filterText, /Tier List: Jewellery Bases/);
+  assert.doesNotMatch(built.filterText, /Tier List: Gear Bases/);
+  assert.doesNotMatch(built.filterText, /Tier List: Chance Bases \[Favourite\]/);
+  assert.doesNotMatch(built.filterText, /Tier List: Items \[S-Tier Exceptional/);
+  assert.doesNotMatch(built.filterText, /Tier List: Items \[A-Tier /);
+  assert.doesNotMatch(built.filterText, /Slot Rule: Show Rings/);
+  assert.doesNotMatch(built.filterText, /Good-Base Rings \(Magic & Rare/);
+  assert.doesNotMatch(built.filterText, /Good-Base Endgame Rares/);
+  assert.doesNotMatch(built.filterText, /Good Normal \(White\) Bases/);
+  assert.doesNotMatch(built.filterText, /Good Magic \(Blue\) Bases/);
+  assert.doesNotMatch(built.filterText, /Good Jewellery Bases ilvl/);
+  assert.doesNotMatch(built.filterText, /Good Weapon & Armour Bases ilvl/);
+  assert.doesNotMatch(built.filterText, /Top Endgame Good Crafting Bases/);
+  assert.doesNotMatch(built.filterText, /Chance Bases: Headhunter/);
+  assert.doesNotMatch(built.filterText, /Fallback Show \(Soft strictness/);
+  assert.doesNotMatch(built.filterText, /Safety Fallback: New \/ Unlisted Gear Bases/);
+
+  // Strict Hide covers Amulets, Rings, Belts AND Weapons/Armour
+  const strictHideIdx = built.filterText.indexOf('# Only Selected Gear Tiers: Hide All Unselected Gear & Jewellery');
+  const selectedNormalIdx = built.filterText.indexOf('# Items Tab: Selected Normal Base');
+  assert.ok(strictHideIdx > selectedNormalIdx, 'Strict hide must follow selected base rules');
+  const strictHideBlock = built.filterText.slice(strictHideIdx, strictHideIdx + 400);
+  assert.match(strictHideBlock, /"Amulets" "Rings" "Belts"/);
+
+  // New/unlisted currency safety fallback stays BEFORE the final Hide Rarity <= Rare
+  const newCurrIdx = built.filterText.indexOf('# Safety Fallback: New / Unlisted Currency');
+  const finalHideIdx = built.filterText.indexOf('# Strict Selected Mode: Hide all remaining non-unique gear & jewellery');
+  assert.ok(newCurrIdx > -1 && finalHideIdx > newCurrIdx, 'New currency fallback must precede final Hide');
+});
+
+test('supports independent Life (HP) and Mana (MP) flask toggles in both normal and strict modes', () => {
+  const baseConfig = createDefaultConfig();
+  baseConfig.filter.useTierListMode = true;
+  baseConfig.filter.tierListStyles = {
+    items: { E: { hidden: false, customStyle: { fontSize: 30 } } }
+  };
+
+  // Only Life Flasks ON, Mana Flasks OFF (strict mode)
+  const lifeOnly = createDefaultConfig();
+  lifeOnly.filter.useTierListMode = true;
+  lifeOnly.filter.tierListStyles = baseConfig.filter.tierListStyles;
+  lifeOnly.filter.gearRules = {
+    ...lifeOnly.filter.gearRules!,
+    onlySelectedGearTiers: true,
+    showFlasks: true,
+    showLifeFlasks: true,
+    showManaFlasks: false,
+    minFlaskIlvl: 80
+  };
+  const lifeBuilt = buildMarketFilter(lifeOnly, createMockSnapshot());
+  assert.deepEqual(lifeBuilt.validationErrors, []);
+  assert.match(lifeBuilt.filterText, /Show\r?\n    Rarity <= Magic\r?\n    Class == "Life Flasks"\r?\n    ItemLevel >= 80/);
+  assert.match(lifeBuilt.filterText, /Hide\r?\n    Rarity <= Magic\r?\n    Class == "Mana Flasks"/);
+  assert.doesNotMatch(lifeBuilt.filterText, /Class == "Life Flasks" "Mana Flasks"\r?\n    Quality >= 1/);
+  assert.match(lifeBuilt.filterText, /Class == "Life Flasks"\r?\n    Quality >= 1/);
+
+  // Only Mana Flasks ON, Life Flasks OFF (normal mode)
+  const manaOnly = createDefaultConfig();
+  manaOnly.filter.useTierListMode = true;
+  manaOnly.filter.tierListStyles = baseConfig.filter.tierListStyles;
+  manaOnly.filter.gearRules = {
+    ...manaOnly.filter.gearRules!,
+    onlySelectedGearTiers: false,
+    showFlasks: true,
+    showLifeFlasks: false,
+    showManaFlasks: true,
+    minFlaskIlvl: 78
+  };
+  const manaBuilt = buildMarketFilter(manaOnly, createMockSnapshot());
+  assert.deepEqual(manaBuilt.validationErrors, []);
+  assert.match(manaBuilt.filterText, /Show\r?\n    Rarity <= Magic\r?\n    Class == "Mana Flasks"\r?\n    ItemLevel >= 78/);
+  assert.match(manaBuilt.filterText, /Hide\r?\n    Rarity <= Magic\r?\n    Class == "Life Flasks"/);
+  assert.match(manaBuilt.filterText, /Class == "Mana Flasks"\r?\n    Quality >= 1/);
+
+  // Both OFF -> no Quality flask leak in E-Tier either
+  const bothOff = createDefaultConfig();
+  bothOff.filter.useTierListMode = true;
+  bothOff.filter.tierListStyles = baseConfig.filter.tierListStyles;
+  bothOff.filter.gearRules = {
+    ...bothOff.filter.gearRules!,
+    showFlasks: false,
+    showLifeFlasks: false,
+    showManaFlasks: false
+  };
+  const offBuilt = buildMarketFilter(bothOff, createMockSnapshot());
+  assert.deepEqual(offBuilt.validationErrors, []);
+  assert.match(offBuilt.filterText, /Hide\r?\n    Rarity <= Magic\r?\n    Class == "Life Flasks" "Mana Flasks"/);
+  assert.doesNotMatch(offBuilt.filterText, /E-Tier Quality Flasks/);
+});

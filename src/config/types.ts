@@ -195,6 +195,8 @@ export interface GearRulesSettings {
   minQualityPercent: number;
   minQualityIlvl: number;
   showFlasks: boolean;
+  showLifeFlasks?: boolean;
+  showManaFlasks?: boolean;
   minFlaskIlvl: number;
   minTrialIlvl: number;
   showChanceBases: boolean;

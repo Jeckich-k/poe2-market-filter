@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Eye, HelpCircle, Pencil, Save, Search, ShieldCheck, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Eye, FlaskConical, HelpCircle, Pencil, Save, Search, ShieldCheck, X } from 'lucide-react';
 import type {
   CustomItemStyle,
   FilterGroupKey,
@@ -511,6 +511,15 @@ export const ItemsTierTab: React.FC<Props> = ({
   const [magicHighlight, setMagicHighlight] = useState<SelectedBaseHighlightConfig>(
     config.filter.gearRules?.magicBaseHighlight ?? DEFAULT_MAGIC_HIGHLIGHT
   );
+  const [showLifeFlasks, setShowLifeFlasks] = useState<boolean>(
+    config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
+  );
+  const [showManaFlasks, setShowManaFlasks] = useState<boolean>(
+    config.filter.gearRules?.showManaFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
+  );
+  const [minFlaskIlvl, setMinFlaskIlvl] = useState<number>(
+    config.filter.gearRules?.minFlaskIlvl ?? 75
+  );
 
   useEffect(() => {
     if (config.filter.gearTiers && config.filter.gearTiers.length > 0) {
@@ -527,11 +536,22 @@ export const ItemsTierTab: React.FC<Props> = ({
     if (config.filter.gearRules?.magicBaseHighlight) {
       setMagicHighlight(config.filter.gearRules.magicBaseHighlight);
     }
+    setShowLifeFlasks(
+      config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
+    );
+    setShowManaFlasks(
+      config.filter.gearRules?.showManaFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
+    );
+    setMinFlaskIlvl(config.filter.gearRules?.minFlaskIlvl ?? 75);
   }, [
     config.filter.gearRules?.onlySelectedGearTiers,
     config.filter.gearRules?.selectedNormalBases,
     config.filter.gearRules?.normalBaseHighlight,
-    config.filter.gearRules?.magicBaseHighlight
+    config.filter.gearRules?.magicBaseHighlight,
+    config.filter.gearRules?.showFlasks,
+    config.filter.gearRules?.showLifeFlasks,
+    config.filter.gearRules?.showManaFlasks,
+    config.filter.gearRules?.minFlaskIlvl
   ]);
 
   useEffect(() => {
@@ -578,13 +598,21 @@ export const ItemsTierTab: React.FC<Props> = ({
     nextOnlySelected: boolean,
     nextNormalBases: string[],
     nextNormalHl: SelectedBaseHighlightConfig = normalHighlight,
-    nextMagicHl: SelectedBaseHighlightConfig = magicHighlight
+    nextMagicHl: SelectedBaseHighlightConfig = magicHighlight,
+    nextFlasks: { showLife: boolean; showMana: boolean; minIlvl: number } = {
+      showLife: showLifeFlasks,
+      showMana: showManaFlasks,
+      minIlvl: minFlaskIlvl
+    }
   ) => {
     setDraftGearTiers(nextTiers);
     setOnlySelectedTiers(nextOnlySelected);
     setSelectedNormalBases(nextNormalBases);
     setNormalHighlight(nextNormalHl);
     setMagicHighlight(nextMagicHl);
+    setShowLifeFlasks(nextFlasks.showLife);
+    setShowManaFlasks(nextFlasks.showMana);
+    setMinFlaskIlvl(nextFlasks.minIlvl);
     await onSaveConfig({
       filter: {
         ...config.filter,
@@ -595,7 +623,11 @@ export const ItemsTierTab: React.FC<Props> = ({
           onlySelectedGearTiers: nextOnlySelected,
           selectedNormalBases: nextNormalBases,
           normalBaseHighlight: nextNormalHl,
-          magicBaseHighlight: nextMagicHl
+          magicBaseHighlight: nextMagicHl,
+          showLifeFlasks: nextFlasks.showLife,
+          showManaFlasks: nextFlasks.showMana,
+          showFlasks: nextFlasks.showLife || nextFlasks.showMana,
+          minFlaskIlvl: nextFlasks.minIlvl
         }
       }
     });
@@ -1037,6 +1069,14 @@ export const ItemsTierTab: React.FC<Props> = ({
                         };
                         setDraftGearTiers(next);
                       }}
+                      onBlur={() => {
+                        void saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.currentTarget.blur();
+                        }
+                      }}
                     />
                   </label>
 
@@ -1056,6 +1096,101 @@ export const ItemsTierTab: React.FC<Props> = ({
               </div>
             );
           })}
+        </div>
+
+        {/* Life & Mana Flasks Toggle Bar */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginTop: 10,
+            padding: '10px 12px',
+            borderRadius: 8,
+            border: '1px solid rgba(148, 163, 184, 0.2)',
+            background: 'rgba(15, 23, 42, 0.55)'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', fontWeight: 600, color: '#e2e8f0' }}>
+              <FlaskConical size={15} color="#fb7185" />
+              Фласки ХП и МП
+            </span>
+
+            <label
+              className="it-only-toggle"
+              style={{ color: showLifeFlasks ? '#fca5a5' : undefined }}
+              title="Показывать или скрывать фласки здоровья (Life Flasks)"
+            >
+              <input
+                type="checkbox"
+                checked={showLifeFlasks}
+                onChange={(e) =>
+                  void saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, normalHighlight, magicHighlight, {
+                    showLife: e.target.checked,
+                    showMana: showManaFlasks,
+                    minIlvl: minFlaskIlvl
+                  })
+                }
+              />
+              <span>Фласки ХП (Life)</span>
+            </label>
+
+            <label
+              className="it-only-toggle"
+              style={{ color: showManaFlasks ? '#93c5fd' : undefined }}
+              title="Показывать или скрывать фласки маны (Mana Flasks)"
+            >
+              <input
+                type="checkbox"
+                checked={showManaFlasks}
+                onChange={(e) =>
+                  void saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, normalHighlight, magicHighlight, {
+                    showLife: showLifeFlasks,
+                    showMana: e.target.checked,
+                    minIlvl: minFlaskIlvl
+                  })
+                }
+              />
+              <span>Фласки МП (Mana)</span>
+            </label>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <label className="it-tier-ilvl" title="Минимальный ItemLevel для отображения включённых фласок">
+              <span>ilvl ≥</span>
+              <input
+                type="number"
+                min={1}
+                max={86}
+                disabled={!showLifeFlasks && !showManaFlasks}
+                value={minFlaskIlvl}
+                onChange={(e) => setMinFlaskIlvl(Math.max(1, Math.min(86, Number(e.target.value) || 1)))}
+                onBlur={(e) => {
+                  const v = Math.max(1, Math.min(86, Number(e.target.value) || 1));
+                  void saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, normalHighlight, magicHighlight, {
+                    showLife: showLifeFlasks,
+                    showMana: showManaFlasks,
+                    minIlvl: v
+                  });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+              />
+            </label>
+            <span className="muted" style={{ fontSize: '0.73rem' }}>
+              {showLifeFlasks && showManaFlasks
+                ? 'Показываются ХП и МП'
+                : showLifeFlasks
+                  ? 'Только ХП (МП скрыты)'
+                  : showManaFlasks
+                    ? 'Только МП (ХП скрыты)'
+                    : 'Все фласки скрыты'}
+            </span>
+          </div>
         </div>
 
         {/* Selected Normal & Magic Bases Picker (3 columns with icons + independent Normal/Magic style cards) */}
@@ -1165,6 +1300,20 @@ export const ItemsTierTab: React.FC<Props> = ({
                           if (key === 'normal') setNormalHighlight((p) => ({ ...p, minItemLevel: v }));
                           else setMagicHighlight((p) => ({ ...p, minItemLevel: v }));
                         }}
+                        onBlur={(e) => {
+                          const v = Math.max(0, Math.min(86, Number(e.target.value) || 0));
+                          const next = { ...hl, minItemLevel: v };
+                          if (key === 'normal') {
+                            void saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, next, magicHighlight);
+                          } else {
+                            void saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, normalHighlight, next);
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.currentTarget.blur();
+                          }
+                        }}
                       />
                     </label>
                     <span className="muted" style={{ fontSize: '0.73rem' }}>
@@ -1175,6 +1324,83 @@ export const ItemsTierTab: React.FC<Props> = ({
               );
             })}
           </div>
+
+          {selectedNormalBases.length > 0 && !onlySelectedTiers && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                marginTop: 8,
+                padding: '8px 12px',
+                borderRadius: 8,
+                border: '1px solid rgba(245, 158, 11, 0.45)',
+                background: 'rgba(120, 53, 15, 0.25)',
+                fontSize: '0.8rem',
+                color: '#fde68a'
+              }}
+            >
+              <span>
+                Сейчас режим «Только выбранные тиры» <strong>выключен</strong> — кроме твоих {selectedNormalBases.length} баз подсвечивается и остальной шмот.
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() => void saveGearSettings(draftGearTiers, true, selectedNormalBases)}
+                >
+                  Скрыть остальной шмот
+                </button>
+                <button
+                  type="button"
+                  className="btn primary sm"
+                  disabled={busy}
+                  onClick={() => applyGearTierPreset([])}
+                >
+                  Только эти {selectedNormalBases.length} баз (скрыть T5–T2)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {selectedNormalBases.length > 0 && onlySelectedTiers && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                marginTop: 8,
+                padding: '7px 12px',
+                borderRadius: 8,
+                border: '1px solid rgba(34, 197, 94, 0.35)',
+                background: 'rgba(20, 83, 45, 0.2)',
+                fontSize: '0.78rem',
+                color: '#bbf7d0'
+              }}
+            >
+              <span>
+                Строгий режим включён: подсвечиваются <strong>только выбранные {selectedNormalBases.length} баз</strong>
+                {draftGearTiers.some((t) => t.action === 'Show')
+                  ? ` + отмеченные тиры (${draftGearTiers.filter((t) => t.action === 'Show').map((t) => t.id).join(', ')}).`
+                  : ' (все тиры T5–T2 скрыты).'}
+              </span>
+              {draftGearTiers.some((t) => t.action === 'Show') && (
+                <button
+                  type="button"
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() => applyGearTierPreset([])}
+                >
+                  Скрыть и T5–T2
+                </button>
+              )}
+            </div>
+          )}
 
           {selectedNormalBases.length > 0 && (
             <div className="it-selected-chips">

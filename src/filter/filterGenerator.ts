@@ -1155,10 +1155,14 @@ const GEAR_CRAFT_CLASSES =
 const SINGLE_SOCKET_GEAR_CLASSES =
   'Class == "Helmets" "Boots" "Gloves" "Wands" "Sceptres" "Foci" "Tower Shields" "Crest Shields" "Targes" "Bucklers" "Daggers" "One Hand Maces" "One Hand Swords" "Spears"';
 
+const ALL_GEAR_AND_JEWELLERY_CLASSES =
+  'Class == "Amulets" "Rings" "Belts" "Wands" "Sceptres" "Bows" "Crossbows" "Quarterstaves" "Staves" "Daggers" "One Hand Maces" "One Hand Swords" "Two Hand Maces" "Two Hand Swords" "Spears" "Talismans" "Traps" "Body Armours" "Boots" "Gloves" "Helmets" "Foci" "Quivers" "Tower Shields" "Crest Shields" "Targes" "Bucklers"';
+
 function buildMappingAndGearBlocks(
   config: AppConfig,
   tierMap: Map<TierId, TierConfig>,
-  uniqueGroups: ExtendedUniqueBaseGroup[]
+  uniqueGroups: ExtendedUniqueBaseGroup[],
+  strictSelectedOnly = false
 ): string[] {
   const blocks: string[] = [];
   const tierA = tierMap.get('A')!;
@@ -1497,6 +1501,68 @@ function buildMappingAndGearBlocks(
     alertSound: { id: 2, volume: 200 }
   };
 
+  const showLifeFlasks = g.showLifeFlasks ?? Boolean(g.showFlasks);
+  const showManaFlasks = g.showManaFlasks ?? Boolean(g.showFlasks);
+  const enabledFlaskClasses = [
+    ...(showLifeFlasks ? ['"Life Flasks"'] : []),
+    ...(showManaFlasks ? ['"Mana Flasks"'] : [])
+  ];
+  const disabledFlaskClasses = [
+    ...(!showLifeFlasks ? ['"Life Flasks"'] : []),
+    ...(!showManaFlasks ? ['"Mana Flasks"'] : [])
+  ];
+
+  // In strict selected-only mode, Section 3.5 owns ALL weapon/armour/jewellery Show & Hide rules
+  // (selectedNormalBases + checked gearTiers T5–T2). Skip Section 4 gear/slot/quality/socket/
+  // chance/crafting/soft-fallback rules so zero unselected gear or jewellery can leak through.
+  if (strictSelectedOnly) {
+    if (enabledFlaskClasses.length > 0) {
+      const label =
+        enabledFlaskClasses.length === 2
+          ? 'Life & Mana Flasks'
+          : showLifeFlasks
+            ? 'Life Flasks'
+            : 'Mana Flasks';
+      blocks.push(
+        renderBlock(
+          'Show',
+          ['Rarity <= Magic', `Class == ${enabledFlaskClasses.join(' ')}`, `ItemLevel >= ${minFlaskIlvl}`],
+          yellowGearTierBase,
+          `${label} (ilvl >= ${minFlaskIlvl})`
+        )
+      );
+    }
+    if (disabledFlaskClasses.length > 0) {
+      const label =
+        disabledFlaskClasses.length === 2
+          ? 'Life & Mana Flasks'
+          : !showLifeFlasks
+            ? 'Life Flasks'
+            : 'Mana Flasks';
+      blocks.push(
+        renderBlock(
+          'Hide',
+          ['Rarity <= Magic', `Class == ${disabledFlaskClasses.join(' ')}`],
+          tierHide,
+          `${label} (Hidden by rule)`
+        )
+      );
+    }
+
+    if (tierHide.action === 'Hide') {
+      blocks.push(
+        renderBlock(
+          'Hide',
+          ['Rarity <= Rare'],
+          tierHide,
+          'Strict Selected Mode: Hide all remaining non-unique gear & jewellery'
+        )
+      );
+    }
+
+    return blocks;
+  }
+
   // STEP 1: Strict per-slot ItemLevel & Rarity cutoffs (runs BEFORE socket/quality/defence/rare rules
   // so selecting e.g. Rings 80+ strictly removes ALL non-unique Rings below ilvl 80 with zero leaks!)
   const slotRules = g.slotRules ?? {};
@@ -1661,14 +1727,20 @@ function buildMappingAndGearBlocks(
     );
   }
 
-  // Explicit hide for non-unique Life & Mana Flasks when disabled (so Quality >= 1 doesn't re-highlight them)
-  if (!g.showFlasks) {
+  // Explicit hide for disabled non-unique Life / Mana Flasks (so Quality >= 1 doesn't re-highlight them)
+  if (disabledFlaskClasses.length > 0) {
+    const label =
+      disabledFlaskClasses.length === 2
+        ? 'Life & Mana Flasks'
+        : !showLifeFlasks
+          ? 'Life Flasks'
+          : 'Mana Flasks';
     blocks.push(
       renderBlock(
         'Hide',
-        ['Rarity <= Magic', 'Class == "Life Flasks" "Mana Flasks"'],
+        ['Rarity <= Magic', `Class == ${disabledFlaskClasses.join(' ')}`],
         tierHide,
-        'Life & Mana Flasks (Hidden by rule)'
+        `${label} (Hidden by rule)`
       )
     );
   }
@@ -2346,13 +2418,19 @@ function buildMappingAndGearBlocks(
   }
 
   // Life & Mana Flasks
-  if (g.showFlasks) {
+  if (enabledFlaskClasses.length > 0) {
+    const label =
+      enabledFlaskClasses.length === 2
+        ? 'Life & Mana Flasks'
+        : showLifeFlasks
+          ? 'Life Flasks'
+          : 'Mana Flasks';
     blocks.push(
       renderBlock(
         'Show',
-        ['Rarity <= Magic', 'Class == "Life Flasks" "Mana Flasks"', `ItemLevel >= ${minFlaskIlvl}`],
+        ['Rarity <= Magic', `Class == ${enabledFlaskClasses.join(' ')}`, `ItemLevel >= ${minFlaskIlvl}`],
         yellowGearTierBase,
-        `Life & Mana Flasks (ilvl >= ${minFlaskIlvl})`
+        `${label} (ilvl >= ${minFlaskIlvl})`
       )
     );
   }
@@ -2591,7 +2669,8 @@ export function buildMarketFilter(
     preserveUniqueTierIds
   );
   const manualExtraBlocks = buildManualExtraRulesBlocks(itemRules, emittedRuleKeys, tierMap);
-  const mappingBlocks = buildMappingAndGearBlocks(config, tierMap, uniqueGroups);
+  const strictSelectedOnly = useTierListMode && Boolean(config.filter.gearRules?.onlySelectedGearTiers);
+  const mappingBlocks = buildMappingAndGearBlocks(config, tierMap, uniqueGroups, strictSelectedOnly);
 
   // Emit explicit Tier List Base styles (Chance Bases / Gear Bases / Jewellery Bases) when configured
   const tierListBaseBlocks: string[] = [];
@@ -2604,7 +2683,7 @@ export function buildMarketFilter(
     const fallbackTier = tierMap.get('B') ?? tierMap.get('D')!;
     const chanceFavStyle = tlStyles.chanceBases?.favourite;
     const chanceList = config.filter.gearRules?.chanceBeltBases ?? ['Heavy Belt', 'Utility Belt'];
-    if (chanceFavStyle && chanceList.length > 0) {
+    if (!onlySelectedGearTiers && chanceFavStyle && chanceList.length > 0) {
       const styled = applyCustomStyle(fallbackTier, chanceFavStyle.customStyle, chanceFavStyle.hidden ? 'Hide' : 'Show');
       tierListBaseBlocks.push(
         renderBlock(
@@ -3097,6 +3176,7 @@ export function buildMarketFilter(
     ];
 
     for (const jg of jewGroups) {
+      if (onlySelectedGearTiers) continue;
       const entry = tlStyles.jewelleryBases?.[jg.key];
       const isHidden = entry ? entry.hidden : jg.defaultHidden;
       const minIlvl = entry?.minItemLevel ?? jg.defaultMinIlvl;
@@ -3170,22 +3250,32 @@ export function buildMarketFilter(
       tierListBaseBlocks.push(
         renderBlock(styled.action, ['Class == "Jewels"', 'Rarity Magic'], styled, 'Tier List: Items [E-Tier Magic Jewels]')
       );
-      tierListBaseBlocks.push(
-        renderBlock(styled.action, ['Class == "Life Flasks" "Mana Flasks"', 'Quality >= 1'], styled, 'Tier List: Items [E-Tier Quality Flasks]')
-      );
+      const showLifeInTl = config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true);
+      const showManaInTl = config.filter.gearRules?.showManaFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true);
+      const flaskClassesInTl = [
+        ...(showLifeInTl ? ['"Life Flasks"'] : []),
+        ...(showManaInTl ? ['"Mana Flasks"'] : [])
+      ];
+      if (flaskClassesInTl.length > 0) {
+        tierListBaseBlocks.push(
+          renderBlock(
+            styled.action,
+            [`Class == ${flaskClassesInTl.join(' ')}`, 'Quality >= 1'],
+            styled,
+            'Tier List: Items [E-Tier Quality Flasks]'
+          )
+        );
+      }
     }
 
-    // Strict mode: hide ALL remaining weapons/armour/offhands that did not match selected tiers or chosen normal bases
+    // Strict mode: hide ALL remaining weapons/armour/offhands/jewellery that did not match selected tiers or chosen normal/magic bases
     if (onlySelectedGearTiers) {
       tierListBaseBlocks.push(
         renderBlock(
           'Hide',
-          [
-            'Rarity Normal Magic Rare',
-            'Class == "Wands" "Sceptres" "Bows" "Crossbows" "Quarterstaves" "Staves" "Daggers" "One Hand Maces" "One Hand Swords" "Two Hand Maces" "Two Hand Swords" "Spears" "Talismans" "Traps" "Body Armours" "Boots" "Gloves" "Helmets" "Foci" "Quivers" "Tower Shields" "Crest Shields" "Targes" "Bucklers"'
-          ],
+          ['Rarity <= Rare', ALL_GEAR_AND_JEWELLERY_CLASSES],
           { ...(tierMap.get('HIDE') ?? fallbackTier), action: 'Hide' },
-          'Only Selected Gear Tiers: Hide All Unselected Weapons & Armour'
+          'Only Selected Gear Tiers: Hide All Unselected Gear & Jewellery'
         )
       );
     }
@@ -3266,6 +3356,7 @@ export function buildMarketFilter(
       (b) =>
         b.startsWith('# Hide all gear below ItemLevel ') ||
         b.startsWith('# Hide low-value / bad-base Normal / Magic / Rare clutter') ||
+        b.startsWith('# Strict Selected Mode: Hide all remaining') ||
         b.startsWith('# Fallback Show (Soft strictness')
     );
     if (hideCatchAllIdx >= 0) {
