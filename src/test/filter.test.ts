@@ -1661,3 +1661,56 @@ test('renders Quest Items green with green beam by default and supports configur
   assert.match(offBuilt.filterText, /Hide\r?\n    Class == "Quest Items" "Instance Local Items" "Wombgifts"/);
   assert.doesNotMatch(offBuilt.filterText, /Items Tab: Chance Bases/);
 });
+
+test('supports dedicated Exceptional highlight (3S/2S/Quality) in normal and strict modes with selected-only option', () => {
+  const snap = createMockSnapshot();
+
+  // ON for all gear (strict mode), purple style, Quality >= 21, ilvl >= 80
+  const allCfg = createDefaultConfig();
+  allCfg.filter.useTierListMode = true;
+  allCfg.filter.gearRules = {
+    ...allCfg.filter.gearRules!,
+    onlySelectedGearTiers: true,
+    exceptionalHighlight: {
+      enabled: true,
+      minItemLevel: 80,
+      minQuality: 21,
+      onlySelectedBases: false,
+      customStyle: {
+        fontSize: 43,
+        textColor: [255, 255, 255, 255],
+        borderColor: [192, 132, 252, 255],
+        backgroundColor: [88, 28, 135, 252],
+        playEffect: 'Purple',
+        minimapIcon: { size: 0, color: 'Purple', shape: 'Star' },
+        alertSound: { id: 6, volume: 280 }
+      }
+    }
+  };
+  const allBuilt = buildMarketFilter(allCfg, snap);
+  assert.deepEqual(allBuilt.validationErrors, []);
+  assert.match(allBuilt.filterText, /Items Tab: Exceptional 3-Socket \[All, ilvl 80\+\]\r?\nShow\r?\n    Rarity <= Rare\r?\n    Sockets >= 3\r?\n    ItemLevel >= 80/);
+  assert.match(allBuilt.filterText, /Items Tab: Exceptional 2-Socket \[All, ilvl 80\+\]\r?\nShow\r?\n    Rarity <= Rare\r?\n    Sockets >= 2\r?\n    ItemLevel >= 80/);
+  assert.match(allBuilt.filterText, /Items Tab: Exceptional 21%\+ Quality \[All, ilvl 80\+\]\r?\nShow\r?\n    Rarity <= Rare\r?\n    Quality >= 21\r?\n    ItemLevel >= 80/);
+  assert.match(allBuilt.filterText, /PlayEffect Purple/);
+  assert.doesNotMatch(allBuilt.filterText, /Tier List: Items \[S-Tier Exceptional/);
+
+  // ON for selected bases only, Quality disabled (0)
+  allCfg.filter.gearRules.selectedNormalBases = ['Warbow', 'Abyssal Cuirass'];
+  allCfg.filter.gearRules.exceptionalHighlight!.onlySelectedBases = true;
+  allCfg.filter.gearRules.exceptionalHighlight!.minQuality = 0;
+  const selBuilt = buildMarketFilter(allCfg, snap);
+  assert.deepEqual(selBuilt.validationErrors, []);
+  assert.match(selBuilt.filterText, /Items Tab: Exceptional 3-Socket \[Selected, ilvl 80\+\]\r?\nShow\r?\n    Rarity <= Rare\r?\n    Sockets >= 3\r?\n    ItemLevel >= 80\r?\n    BaseType == "Warbow" "Abyssal Cuirass"/);
+  assert.doesNotMatch(selBuilt.filterText, /Items Tab: Exceptional \d+%\+ Quality/);
+
+  // OFF suppresses ALL legacy socket & quality rules even in normal mode
+  allCfg.filter.gearRules.onlySelectedGearTiers = false;
+  allCfg.filter.gearRules.exceptionalHighlight!.enabled = false;
+  const offBuilt = buildMarketFilter(allCfg, snap);
+  assert.deepEqual(offBuilt.validationErrors, []);
+  assert.doesNotMatch(offBuilt.filterText, /Items Tab: Exceptional/);
+  assert.doesNotMatch(offBuilt.filterText, /Tier List: Items \[S-Tier Exceptional/);
+  assert.doesNotMatch(offBuilt.filterText, /Exceptional 3-Socket gear/);
+  assert.doesNotMatch(offBuilt.filterText, /Exceptional >20% Quality gear/);
+});

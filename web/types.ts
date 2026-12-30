@@ -200,6 +200,14 @@ export interface ChanceBasesHighlightConfig {
   customStyle: CustomItemStyle;
 }
 
+export interface ExceptionalHighlightConfig {
+  enabled: boolean;
+  minItemLevel: number;
+  minQuality: number;
+  onlySelectedBases: boolean;
+  customStyle: CustomItemStyle;
+}
+
 export interface GearRulesSettings {
   minGearItemLevel: number;
   hideBelowItemLevel: boolean;
@@ -233,6 +241,7 @@ export interface GearRulesSettings {
   craftingHighlight?: CraftingHighlightConfig;
   questItemsHighlight?: QuestItemsHighlightConfig;
   chanceBasesHighlight?: ChanceBasesHighlightConfig;
+  exceptionalHighlight?: ExceptionalHighlightConfig;
   slotRules?: Partial<Record<ItemSlotKey, SlotItemLevelRule>>;
 }
 

@@ -1739,8 +1739,9 @@ function buildMappingAndGearBlocks(
   }
 
   // Multi-socket gear (Exceptional 3-socket & extra-socket 1H/Armour bases)
+  // Legacy fallback: skipped once user configures gearRules.exceptionalHighlight (handled in Section 3.5).
   const socketRule = gr.multi_socket;
-  if (socketRule?.visibility !== 'hide') {
+  if (g.exceptionalHighlight === undefined && socketRule?.visibility !== 'hide') {
     blocks.push(
       renderBlock(
         'Show',
@@ -1778,8 +1779,9 @@ function buildMappingAndGearBlocks(
   }
 
   // High-quality gear
+  // Legacy fallback: skipped once user configures gearRules.exceptionalHighlight (handled in Section 3.5).
   const qualRule = gr.high_quality;
-  if (qualRule?.visibility !== 'hide') {
+  if (g.exceptionalHighlight === undefined && qualRule?.visibility !== 'hide') {
     if (minQualPct <= 20) {
       blocks.push(
         renderBlock(
@@ -2962,9 +2964,95 @@ export function buildMarketFilter(
       }
     }
 
+    // Dedicated Exceptional items highlight (3+ sockets, 2+ sockets on single-slot gear, >20% quality)
+    const exceptionalCfg = config.filter.gearRules?.exceptionalHighlight;
+    if (exceptionalCfg && exceptionalCfg.enabled) {
+      const excMinIlvl = Math.max(0, Math.min(86, Math.round(exceptionalCfg.minItemLevel ?? 0)));
+      const excMinQual = Math.max(0, Math.min(30, Math.round(exceptionalCfg.minQuality ?? 21)));
+      const excFallback: TierConfig = {
+        id: 'S',
+        label: 'Exceptional Items (Purple)',
+        unit: 'exalted',
+        minValue: 0,
+        action: 'Show',
+        fontSize: 43,
+        textColor: [255, 255, 255, 255],
+        borderColor: [192, 132, 252, 255],
+        backgroundColor: [88, 28, 135, 252],
+        playEffect: 'Purple',
+        minimapIcon: { size: 0, color: 'Purple', shape: 'Star' },
+        alertSound: { id: 6, volume: 280 }
+      };
+      const excStyle = exceptionalCfg.customStyle
+        ? applyCustomStyle(excFallback, exceptionalCfg.customStyle, 'Show')
+        : excFallback;
+      const ilvlCond = excMinIlvl > 0 ? [`ItemLevel >= ${excMinIlvl}`] : [];
+      const excTag = `${excMinIlvl > 0 ? `ilvl ${excMinIlvl}+` : 'Any ilvl'}`;
+      if (exceptionalCfg.onlySelectedBases) {
+        if (selectedNormalBases.length > 0) {
+          for (const chunk of chunkArray(selectedNormalBases, MAX_BASETYPES_PER_BLOCK)) {
+            const baseCond = `BaseType == ${chunk.map(escapeQuoted).join(' ')}`;
+            tierListBaseBlocks.push(
+              renderBlock(
+                'Show',
+                ['Rarity <= Rare', 'Sockets >= 3', ...ilvlCond, baseCond],
+                excStyle,
+                `Items Tab: Exceptional 3-Socket [Selected, ${excTag}]`
+              )
+            );
+            tierListBaseBlocks.push(
+              renderBlock(
+                'Show',
+                ['Rarity <= Rare', 'Sockets >= 2', ...ilvlCond, SINGLE_SOCKET_GEAR_CLASSES, baseCond],
+                excStyle,
+                `Items Tab: Exceptional 2-Socket [Selected, ${excTag}]`
+              )
+            );
+            if (excMinQual > 0) {
+              tierListBaseBlocks.push(
+                renderBlock(
+                  'Show',
+                  ['Rarity <= Rare', `Quality >= ${excMinQual}`, ...ilvlCond, baseCond],
+                  excStyle,
+                  `Items Tab: Exceptional ${excMinQual}%+ Quality [Selected, ${excTag}]`
+                )
+              );
+            }
+          }
+        }
+      } else {
+        tierListBaseBlocks.push(
+          renderBlock(
+            'Show',
+            ['Rarity <= Rare', 'Sockets >= 3', ...ilvlCond, ALL_GEAR_AND_JEWELLERY_CLASSES],
+            excStyle,
+            `Items Tab: Exceptional 3-Socket [All, ${excTag}]`
+          )
+        );
+        tierListBaseBlocks.push(
+          renderBlock(
+            'Show',
+            ['Rarity <= Rare', 'Sockets >= 2', ...ilvlCond, SINGLE_SOCKET_GEAR_CLASSES],
+            excStyle,
+            `Items Tab: Exceptional 2-Socket [All, ${excTag}]`
+          )
+        );
+        if (excMinQual > 0) {
+          tierListBaseBlocks.push(
+            renderBlock(
+              'Show',
+              ['Rarity <= Rare', `Quality >= ${excMinQual}`, ...ilvlCond, ALL_GEAR_AND_JEWELLERY_CLASSES],
+              excStyle,
+              `Items Tab: Exceptional ${excMinQual}%+ Quality [All, ${excTag}]`
+            )
+          );
+        }
+      }
+    }
+
     // Apply Items tab S / A socket & quality rules only when NOT in strict selected-tier-only mode
-    // (so "Only selected tiers" / "Hide all gear tiers" has ZERO unexpected quality/socket leaks).
-    if (!onlySelectedGearTiers) {
+    // and when user has NOT explicitly configured gearRules.exceptionalHighlight.
+    if (!onlySelectedGearTiers && exceptionalCfg === undefined) {
       if (tlStyles.items?.S) {
         const styled = applyCustomStyle(tierMap.get('S') ?? fallbackTier, tlStyles.items.S.customStyle, tlStyles.items.S.hidden ? 'Hide' : 'Show');
         tierListBaseBlocks.push(

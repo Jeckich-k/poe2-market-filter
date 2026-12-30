@@ -4,6 +4,7 @@ import type {
   ChanceBasesHighlightConfig,
   CraftingHighlightConfig,
   CustomItemStyle,
+  ExceptionalHighlightConfig,
   FilterGroupKey,
   GearTierConfig,
   GearTierId,
@@ -382,7 +383,8 @@ type ModalTarget =
   | { kind: 'baseRarity'; rarity: 'normal' | 'magic' }
   | { kind: 'crafting' }
   | { kind: 'quest' }
-  | { kind: 'chance' };
+  | { kind: 'chance' }
+  | { kind: 'exceptional' };
 
 const DEFAULT_NORMAL_HIGHLIGHT: SelectedBaseHighlightConfig = {
   enabled: true,
@@ -455,6 +457,22 @@ const DEFAULT_CHANCE_HIGHLIGHT: ChanceBasesHighlightConfig = {
     playEffect: 'Red',
     minimapIcon: { size: 0, color: 'Red', shape: 'Star' },
     alertSound: { id: 1, volume: 280 }
+  }
+};
+
+const DEFAULT_EXCEPTIONAL_HIGHLIGHT: ExceptionalHighlightConfig = {
+  enabled: true,
+  minItemLevel: 0,
+  minQuality: 21,
+  onlySelectedBases: false,
+  customStyle: {
+    fontSize: 43,
+    textColor: [255, 255, 255, 255],
+    borderColor: [192, 132, 252, 255],
+    backgroundColor: [88, 28, 135, 252],
+    playEffect: 'Purple',
+    minimapIcon: { size: 0, color: 'Purple', shape: 'Star' },
+    alertSound: { id: 6, volume: 280 }
   }
 };
 
@@ -576,6 +594,9 @@ export const ItemsTierTab: React.FC<Props> = ({
       minUniqueDivine: config.filter.gearRules?.minChanceUniqueDivine ?? 0
     }
   );
+  const [exceptionalHighlight, setExceptionalHighlight] = useState<ExceptionalHighlightConfig>(
+    config.filter.gearRules?.exceptionalHighlight ?? DEFAULT_EXCEPTIONAL_HIGHLIGHT
+  );
   const [showLifeFlasks, setShowLifeFlasks] = useState<boolean>(
     config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
   );
@@ -610,6 +631,9 @@ export const ItemsTierTab: React.FC<Props> = ({
     if (config.filter.gearRules?.chanceBasesHighlight) {
       setChanceHighlight(config.filter.gearRules.chanceBasesHighlight);
     }
+    if (config.filter.gearRules?.exceptionalHighlight) {
+      setExceptionalHighlight(config.filter.gearRules.exceptionalHighlight);
+    }
     setShowLifeFlasks(
       config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
     );
@@ -625,6 +649,7 @@ export const ItemsTierTab: React.FC<Props> = ({
     config.filter.gearRules?.craftingHighlight,
     config.filter.gearRules?.questItemsHighlight,
     config.filter.gearRules?.chanceBasesHighlight,
+    config.filter.gearRules?.exceptionalHighlight,
     config.filter.gearRules?.showFlasks,
     config.filter.gearRules?.showLifeFlasks,
     config.filter.gearRules?.showManaFlasks,
@@ -683,7 +708,8 @@ export const ItemsTierTab: React.FC<Props> = ({
     },
     nextCraftingHl: CraftingHighlightConfig = craftingHighlight,
     nextQuestHl: QuestItemsHighlightConfig = questHighlight,
-    nextChanceHl: ChanceBasesHighlightConfig = chanceHighlight
+    nextChanceHl: ChanceBasesHighlightConfig = chanceHighlight,
+    nextExceptionalHl: ExceptionalHighlightConfig = exceptionalHighlight
   ) => {
     setDraftGearTiers(nextTiers);
     setOnlySelectedTiers(nextOnlySelected);
@@ -693,6 +719,7 @@ export const ItemsTierTab: React.FC<Props> = ({
     setCraftingHighlight(nextCraftingHl);
     setQuestHighlight(nextQuestHl);
     setChanceHighlight(nextChanceHl);
+    setExceptionalHighlight(nextExceptionalHl);
     setShowLifeFlasks(nextFlasks.showLife);
     setShowManaFlasks(nextFlasks.showMana);
     setMinFlaskIlvl(nextFlasks.minIlvl);
@@ -710,6 +737,7 @@ export const ItemsTierTab: React.FC<Props> = ({
           craftingHighlight: nextCraftingHl,
           questItemsHighlight: nextQuestHl,
           chanceBasesHighlight: nextChanceHl,
+          exceptionalHighlight: nextExceptionalHl,
           showChanceBases: nextChanceHl.enabled,
           showLifeFlasks: nextFlasks.showLife,
           showManaFlasks: nextFlasks.showMana,
@@ -796,6 +824,36 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const handleApplyModal = async (res: StyleEditorModalResult) => {
     if (!modalTarget) return;
+    if (modalTarget.kind === 'exceptional') {
+      const nextCfg: ExceptionalHighlightConfig = {
+        ...exceptionalHighlight,
+        enabled: !res.hidden,
+        customStyle: {
+          fontSize: res.fullStyle.fontSize,
+          textColor: res.fullStyle.textColor,
+          borderColor: res.fullStyle.borderColor,
+          backgroundColor: res.fullStyle.backgroundColor,
+          playEffect: res.fullStyle.playEffect ?? '',
+          minimapIcon: res.fullStyle.minimapIcon ?? null,
+          alertSound: res.fullStyle.alertSound ?? null,
+          disableDropSound: res.fullStyle.disableDropSound
+        }
+      };
+      await saveGearSettings(
+        draftGearTiers,
+        onlySelectedTiers,
+        selectedNormalBases,
+        normalHighlight,
+        magicHighlight,
+        undefined,
+        craftingHighlight,
+        questHighlight,
+        chanceHighlight,
+        nextCfg
+      );
+      setModalTarget(null);
+      return;
+    }
     if (modalTarget.kind === 'quest') {
       const nextCfg: QuestItemsHighlightConfig = {
         enabled: !res.hidden,
@@ -939,6 +997,22 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const handleResetModal = async () => {
     if (!modalTarget) return;
+    if (modalTarget.kind === 'exceptional') {
+      await saveGearSettings(
+        draftGearTiers,
+        onlySelectedTiers,
+        selectedNormalBases,
+        normalHighlight,
+        magicHighlight,
+        undefined,
+        craftingHighlight,
+        questHighlight,
+        chanceHighlight,
+        DEFAULT_EXCEPTIONAL_HIGHLIGHT
+      );
+      setModalTarget(null);
+      return;
+    }
     if (modalTarget.kind === 'quest') {
       await saveGearSettings(
         draftGearTiers,
@@ -1008,6 +1082,28 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const modalProps = (() => {
     if (!modalTarget) return null;
+    if (modalTarget.kind === 'exceptional') {
+      const cs = exceptionalHighlight.customStyle;
+      const def = DEFAULT_EXCEPTIONAL_HIGHLIGHT.customStyle;
+      return {
+        targetName: 'EXCEPTIONAL ПРЕДМЕТЫ (СОКЕТЫ / КАЧЕСТВО)',
+        previewLabel: 'Exceptional Item (3S / 21%+)',
+        subtitle: `3+ сокета / 2+ сокета (одноручки, броня, щиты, фокусы)${exceptionalHighlight.minQuality > 0 ? ` / Качество ≥ ${exceptionalHighlight.minQuality}%` : ''}`,
+        initialHidden: !exceptionalHighlight.enabled,
+        initialStyle: {
+          fontSize: cs.fontSize ?? def.fontSize!,
+          textColor: cs.textColor ?? def.textColor!,
+          borderColor: cs.borderColor ?? def.borderColor!,
+          backgroundColor: cs.backgroundColor ?? def.backgroundColor!,
+          playEffect: cs.playEffect ?? def.playEffect,
+          minimapIcon: cs.minimapIcon !== undefined ? cs.minimapIcon : def.minimapIcon ?? null,
+          alertSound: cs.alertSound !== undefined ? cs.alertSound : def.alertSound ?? null,
+          disableDropSound: cs.disableDropSound ?? false
+        },
+        initialOverrideFlags: null,
+        hasCustomOverride: true
+      };
+    }
     if (modalTarget.kind === 'quest') {
       const cs = questHighlight.customStyle;
       const def = DEFAULT_QUEST_HIGHLIGHT.customStyle;
@@ -1500,7 +1596,8 @@ export const ItemsTierTab: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Dedicated Crafting Items Highlight Card (BaseDefencePercentile / ilvl / Style / Show-Hide / Selected-only) */}
+        {/* Dedicated Crafting & Exceptional Items Highlight Cards */}
+        <div className="it-rarity-hl-grid" style={{ marginTop: 10 }}>
         {(() => {
           const cs = craftingHighlight.customStyle;
           const def = DEFAULT_CRAFTING_HIGHLIGHT.customStyle;
@@ -1524,8 +1621,34 @@ export const ItemsTierTab: React.FC<Props> = ({
             );
           };
 
+          const ecs = exceptionalHighlight.customStyle;
+          const edef = DEFAULT_EXCEPTIONAL_HIGHLIGHT.customStyle;
+          const etxt = ecs.textColor ?? edef.textColor!;
+          const ebrd = ecs.borderColor ?? edef.borderColor!;
+          const ebg = ecs.backgroundColor ?? edef.backgroundColor!;
+          const efontPx = Math.max(11, Math.min(16, Math.round((ecs.fontSize ?? 43) * 0.36)));
+          const ebeam = ecs.playEffect?.trim() || 'Нет';
+          const eico = ecs.minimapIcon ? `${ecs.minimapIcon.color} ${ecs.minimapIcon.shape}` : 'Нет';
+          const esnd = ecs.alertSound && ecs.alertSound.volume > 0 ? `#${ecs.alertSound.id} (${ecs.alertSound.volume})` : 'Тихо';
+          const patchExc = (patch: Partial<ExceptionalHighlightConfig>) => {
+            const next = { ...exceptionalHighlight, ...patch };
+            void saveGearSettings(
+              draftGearTiers,
+              onlySelectedTiers,
+              selectedNormalBases,
+              normalHighlight,
+              magicHighlight,
+              undefined,
+              craftingHighlight,
+              questHighlight,
+              chanceHighlight,
+              next
+            );
+          };
+
           return (
-            <div className={`it-tier-card ${craftingHighlight.enabled ? 'is-on' : 'is-off'}`} style={{ marginTop: 10 }}>
+            <>
+            <div className={`it-tier-card ${craftingHighlight.enabled ? 'is-on' : 'is-off'}`}>
               <div className="it-tier-card-top">
                 <button
                   type="button"
@@ -1635,8 +1758,114 @@ export const ItemsTierTab: React.FC<Props> = ({
                 </label>
               </div>
             </div>
+
+            <div className={`it-tier-card ${exceptionalHighlight.enabled ? 'is-on' : 'is-off'}`}>
+              <div className="it-tier-card-top">
+                <button
+                  type="button"
+                  className="it-tier-toggle"
+                  onClick={() => patchExc({ enabled: !exceptionalHighlight.enabled })}
+                  title="Включить или скрыть подсветку Exceptional предметов (3+ сокета / 2+ сокета / >20% качества)"
+                >
+                  <span className="it-tier-check">{exceptionalHighlight.enabled ? <Check size={12} /> : null}</span>
+                  <strong>Exceptional предметы (Сокеты / Качество)</strong>
+                </button>
+                <button
+                  type="button"
+                  className="btn sm it-tier-style-btn"
+                  onClick={() => setModalTarget({ kind: 'exceptional' })}
+                >
+                  <Pencil size={11} />
+                  Цвет / Стиль
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="it-tier-preview-box"
+                onClick={() => setModalTarget({ kind: 'exceptional' })}
+              >
+                <span
+                  className="it-tier-preview-pill"
+                  style={{
+                    fontSize: `${efontPx}px`,
+                    color: rgbaCss(etxt),
+                    borderColor: rgbaCss(ebrd),
+                    backgroundColor: rgbaCss(ebg),
+                    opacity: exceptionalHighlight.enabled ? 1 : 0.35,
+                    textDecoration: exceptionalHighlight.enabled ? 'none' : 'line-through'
+                  }}
+                >
+                  Exceptional (3S / 2S{exceptionalHighlight.minQuality > 0 ? ` / ${exceptionalHighlight.minQuality}%+` : ''})
+                </span>
+              </button>
+
+              <div className="it-tier-card-meta">
+                <span>Луч: <strong>{ebeam}</strong></span>
+                <span>Иконка: <strong>{eico}</strong></span>
+                <span>Звук: <strong>{esnd}</strong></span>
+              </div>
+
+              <div className="it-tier-card-bottom" style={{ flexWrap: 'wrap', gap: 10 }}>
+                <label className="it-tier-ilvl" title="Минимальный ItemLevel (0 = любой уровень)">
+                  <span>ilvl ≥</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={86}
+                    value={exceptionalHighlight.minItemLevel}
+                    onChange={(e) => {
+                      const v = Math.max(0, Math.min(86, Number(e.target.value) || 0));
+                      setExceptionalHighlight((p) => ({ ...p, minItemLevel: v }));
+                    }}
+                    onBlur={(e) => {
+                      const v = Math.max(0, Math.min(86, Number(e.target.value) || 0));
+                      patchExc({ minItemLevel: v });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                  />
+                </label>
+
+                <label className="it-tier-ilvl" title="Минимальное качество в % (21 = Exceptional >20%, 0 = только сокеты)">
+                  <span>Qual ≥ %</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={exceptionalHighlight.minQuality}
+                    onChange={(e) => {
+                      const v = Math.max(0, Math.min(30, Number(e.target.value) || 0));
+                      setExceptionalHighlight((p) => ({ ...p, minQuality: v }));
+                    }}
+                    onBlur={(e) => {
+                      const v = Math.max(0, Math.min(30, Number(e.target.value) || 0));
+                      patchExc({ minQuality: v });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                  />
+                </label>
+
+                <label
+                  className="it-tier-good"
+                  title="Если включено — красить только Exceptional версии выбранных ниже баз"
+                >
+                  <input
+                    type="checkbox"
+                    checked={exceptionalHighlight.onlySelectedBases}
+                    onChange={(e) => patchExc({ onlySelectedBases: e.target.checked })}
+                  />
+                  <span>Только выбранные базы</span>
+                </label>
+              </div>
+            </div>
+            </>
           );
         })()}
+        </div>
 
         {/* Quest Items (Green + Green Beam) & Chance Bases (Red) Highlight Cards */}
         <div className="it-rarity-hl-grid" style={{ marginTop: 10 }}>
