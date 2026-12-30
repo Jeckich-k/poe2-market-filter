@@ -1158,6 +1158,9 @@ const SINGLE_SOCKET_GEAR_CLASSES =
 const ALL_GEAR_AND_JEWELLERY_CLASSES =
   'Class == "Amulets" "Rings" "Belts" "Wands" "Sceptres" "Bows" "Crossbows" "Quarterstaves" "Staves" "Daggers" "One Hand Maces" "One Hand Swords" "Two Hand Maces" "Two Hand Swords" "Spears" "Talismans" "Traps" "Body Armours" "Boots" "Gloves" "Helmets" "Foci" "Quivers" "Tower Shields" "Crest Shields" "Targes" "Bucklers"';
 
+const ALL_DEFENCE_CLASSES =
+  'Class == "Body Armours" "Helmets" "Gloves" "Boots" "Tower Shields" "Crest Shields" "Targes" "Bucklers" "Foci"';
+
 function buildMappingAndGearBlocks(
   config: AppConfig,
   tierMap: Map<TierId, TierConfig>,
@@ -1786,7 +1789,8 @@ function buildMappingAndGearBlocks(
   const normalMagicRule = gr.normal_magic;
 
   // High base-roll Armour/Shield/Focus bases (BaseDefencePercentile >= 90)
-  if (craftRule?.visibility !== 'hide' && baseLists.armour.length > 0) {
+  // Legacy fallback: skipped once user explicitly configures gearRules.craftingHighlight (handled in Section 3.5).
+  if (g.craftingHighlight === undefined && craftRule?.visibility !== 'hide' && baseLists.armour.length > 0) {
     const highBaseRollStyle: TierConfig = {
       ...yellowGearTierHigh,
       fontSize: 41,
@@ -1946,7 +1950,23 @@ function buildMappingAndGearBlocks(
         `UnidentifiedItemTier >= ${gt.minUnidentifiedTier}`,
         `ItemLevel >= ${gtIlvl}`
       ];
-      if (gt.onlyGoodBases && baseLists.allEndgameGear.length > 0) {
+      const selectedForTier = Array.from(
+        new Set((g.selectedNormalBases ?? []).map((b) => b.trim()).filter(Boolean))
+      );
+      if (gt.onlySelectedBases) {
+        if (selectedForTier.length > 0) {
+          for (const chunk of chunkArray(selectedForTier, MAX_BASETYPES_PER_BLOCK)) {
+            blocks.push(
+              renderBlock(
+                gt.action,
+                [...baseConds, `BaseType == ${chunk.map(escapeQuoted).join(' ')}`],
+                gtStyle,
+                `Gear Tier ${gt.id}: ${gt.label} (Selected bases, ilvl ${gtIlvl}+)`
+              )
+            );
+          }
+        }
+      } else if (gt.onlyGoodBases && baseLists.allEndgameGear.length > 0) {
         for (const chunk of chunkArray(baseLists.allEndgameGear, MAX_BASETYPES_PER_BLOCK)) {
           blocks.push(
             renderBlock(
@@ -2695,83 +2715,165 @@ export function buildMarketFilter(
       );
     }
 
-    // Explicitly selected bases from the Items tab (independent Normal & Magic highlights with level + style)
-    if (selectedNormalBases.length > 0) {
-      const normalCfg = config.filter.gearRules?.normalBaseHighlight;
-      const normalEnabled = normalCfg?.enabled !== false;
-      const normalMinIlvl = Math.max(0, Math.min(86, Math.round(normalCfg?.minItemLevel ?? 0)));
-      const normalBaseFallback: TierConfig = {
+    // Dedicated Crafting Items highlight (color, ilvl, BaseDefencePercentile, Show/Hide, optional Selected-Bases-Only)
+    const craftingCfg = config.filter.gearRules?.craftingHighlight;
+    if (craftingCfg && craftingCfg.enabled) {
+      const craftMinIlvl = Math.max(0, Math.min(86, Math.round(craftingCfg.minItemLevel ?? 81)));
+      const craftMinDef = Math.max(0, Math.min(100, Math.round(craftingCfg.minDefencePercentile ?? 90)));
+      const craftFallback: TierConfig = {
         id: 'A',
-        label: 'Selected Normal Bases',
+        label: 'Crafting Bases',
+        unit: 'exalted',
+        minValue: 0,
+        action: 'Show',
+        fontSize: 41,
+        textColor: [230, 255, 220, 255],
+        borderColor: [50, 235, 130, 255],
+        backgroundColor: [18, 82, 46, 248],
+        playEffect: 'Green',
+        minimapIcon: { size: 1, color: 'Green', shape: 'Star' },
+        alertSound: { id: 2, volume: 240 }
+      };
+      const craftStyle = craftingCfg.customStyle
+        ? applyCustomStyle(craftFallback, craftingCfg.customStyle, 'Show')
+        : craftFallback;
+      const craftConds = [
+        'Rarity <= Rare',
+        ...(craftMinDef > 0 ? [`BaseDefencePercentile >= ${craftMinDef}`] : []),
+        ...(craftMinIlvl > 0 ? [`ItemLevel >= ${craftMinIlvl}`] : [])
+      ];
+      const craftTag = `${craftMinDef > 0 ? `Def ${craftMinDef}%+` : 'Any Def'}${craftMinIlvl > 0 ? `, ilvl ${craftMinIlvl}+` : ''}`;
+      if (craftingCfg.onlySelectedBases) {
+        if (selectedNormalBases.length > 0) {
+          for (const chunk of chunkArray(selectedNormalBases, MAX_BASETYPES_PER_BLOCK)) {
+            tierListBaseBlocks.push(
+              renderBlock(
+                'Show',
+                [...craftConds, `BaseType == ${chunk.map(escapeQuoted).join(' ')}`],
+                craftStyle,
+                `Items Tab: Crafting Bases [Selected, ${craftTag}]`
+              )
+            );
+          }
+        }
+      } else {
+        tierListBaseBlocks.push(
+          renderBlock(
+            'Show',
+            [
+              ...craftConds,
+              craftMinDef > 0 ? ALL_DEFENCE_CLASSES : ALL_GEAR_AND_JEWELLERY_CLASSES
+            ],
+            craftStyle,
+            `Items Tab: Crafting Bases [All, ${craftTag}]`
+          )
+        );
+      }
+    }
+
+    // Normal & Magic highlights from the Items tab (work independently of selectedNormalBases unless onlySelectedBases is ON)
+    const normalCfg = config.filter.gearRules?.normalBaseHighlight;
+    const normalOnlySelected = normalCfg?.onlySelectedBases ?? true;
+    const normalEnabled = normalCfg ? normalCfg.enabled !== false : selectedNormalBases.length > 0;
+    const normalMinIlvl = Math.max(0, Math.min(86, Math.round(normalCfg?.minItemLevel ?? 0)));
+    const normalBaseFallback: TierConfig = {
+      id: 'A',
+      label: 'Selected Normal Bases',
+      unit: 'exalted',
+      minValue: 0,
+      action: 'Show',
+      fontSize: 38,
+      textColor: [242, 244, 248, 255],
+      borderColor: [255, 215, 75, 255],
+      backgroundColor: [30, 36, 48, 242],
+      playEffect: 'White Temp',
+      minimapIcon: { size: 1, color: 'White', shape: 'Square' },
+      alertSound: { id: 2, volume: 220 }
+    };
+    const normalStyle = normalCfg?.customStyle
+      ? applyCustomStyle(normalBaseFallback, normalCfg.customStyle, 'Show')
+      : normalBaseFallback;
+
+    if (normalEnabled) {
+      const conds = [
+        'Rarity == Normal',
+        ...(normalMinIlvl > 0 ? [`ItemLevel >= ${normalMinIlvl}`] : [])
+      ];
+      if (normalOnlySelected) {
+        if (selectedNormalBases.length > 0) {
+          for (const chunk of chunkArray(selectedNormalBases, MAX_BASETYPES_PER_BLOCK)) {
+            const quoted = chunk.map(escapeQuoted).join(' ');
+            tierListBaseBlocks.push(
+              renderBlock(
+                'Show',
+                [...conds, `BaseType == ${quoted}`],
+                normalStyle,
+                `Items Tab: Selected Normal Base${normalMinIlvl > 0 ? ` [ilvl ${normalMinIlvl}+]` : ''}`
+              )
+            );
+          }
+        }
+      } else {
+        tierListBaseBlocks.push(
+          renderBlock(
+            'Show',
+            [...conds, ALL_GEAR_AND_JEWELLERY_CLASSES],
+            normalStyle,
+            `Items Tab: All Normal Bases${normalMinIlvl > 0 ? ` [ilvl ${normalMinIlvl}+]` : ''}`
+          )
+        );
+      }
+    }
+
+    const magicCfg = config.filter.gearRules?.magicBaseHighlight;
+    const magicOnlySelected = magicCfg?.onlySelectedBases ?? true;
+    const magicEnabled = Boolean(magicCfg?.enabled);
+    if (magicEnabled) {
+      const magicMinIlvl = Math.max(0, Math.min(86, Math.round(magicCfg?.minItemLevel ?? 0)));
+      const magicBaseFallback: TierConfig = {
+        id: 'A',
+        label: 'Selected Magic Bases',
         unit: 'exalted',
         minValue: 0,
         action: 'Show',
         fontSize: 38,
-        textColor: [242, 244, 248, 255],
-        borderColor: [255, 215, 75, 255],
-        backgroundColor: [30, 36, 48, 242],
-        playEffect: 'White Temp',
-        minimapIcon: { size: 1, color: 'White', shape: 'Square' },
+        textColor: [136, 170, 255, 255],
+        borderColor: [90, 170, 255, 255],
+        backgroundColor: [16, 30, 68, 242],
+        playEffect: 'Blue Temp',
+        minimapIcon: { size: 1, color: 'Blue', shape: 'Diamond' },
         alertSound: { id: 2, volume: 220 }
       };
-      const normalStyle = normalCfg?.customStyle
-        ? applyCustomStyle(normalBaseFallback, normalCfg.customStyle, 'Show')
-        : normalBaseFallback;
-
-      if (normalEnabled) {
-        const conds = [
-          'Rarity == Normal',
-          ...(normalMinIlvl > 0 ? [`ItemLevel >= ${normalMinIlvl}`] : [])
-        ];
-        for (const chunk of chunkArray(selectedNormalBases, MAX_BASETYPES_PER_BLOCK)) {
-          const quoted = chunk.map(escapeQuoted).join(' ');
-          tierListBaseBlocks.push(
-            renderBlock(
-              'Show',
-              [...conds, `BaseType == ${quoted}`],
-              normalStyle,
-              `Items Tab: Selected Normal Base${normalMinIlvl > 0 ? ` [ilvl ${normalMinIlvl}+]` : ''}`
-            )
-          );
+      const magicStyle = magicCfg?.customStyle
+        ? applyCustomStyle(magicBaseFallback, magicCfg.customStyle, 'Show')
+        : magicBaseFallback;
+      const conds = [
+        'Rarity == Magic',
+        ...(magicMinIlvl > 0 ? [`ItemLevel >= ${magicMinIlvl}`] : [])
+      ];
+      if (magicOnlySelected) {
+        if (selectedNormalBases.length > 0) {
+          for (const chunk of chunkArray(selectedNormalBases, MAX_BASETYPES_PER_BLOCK)) {
+            const quoted = chunk.map(escapeQuoted).join(' ');
+            tierListBaseBlocks.push(
+              renderBlock(
+                'Show',
+                [...conds, `BaseType == ${quoted}`],
+                magicStyle,
+                `Items Tab: Selected Magic Base${magicMinIlvl > 0 ? ` [ilvl ${magicMinIlvl}+]` : ''}`
+              )
+            );
+          }
         }
-      }
-
-      const magicCfg = config.filter.gearRules?.magicBaseHighlight;
-      const magicEnabled = Boolean(magicCfg?.enabled);
-      if (magicEnabled) {
-        const magicMinIlvl = Math.max(0, Math.min(86, Math.round(magicCfg?.minItemLevel ?? 0)));
-        const magicBaseFallback: TierConfig = {
-          id: 'A',
-          label: 'Selected Magic Bases',
-          unit: 'exalted',
-          minValue: 0,
-          action: 'Show',
-          fontSize: 38,
-          textColor: [136, 170, 255, 255],
-          borderColor: [90, 170, 255, 255],
-          backgroundColor: [16, 30, 68, 242],
-          playEffect: 'Blue Temp',
-          minimapIcon: { size: 1, color: 'Blue', shape: 'Diamond' },
-          alertSound: { id: 2, volume: 220 }
-        };
-        const magicStyle = magicCfg?.customStyle
-          ? applyCustomStyle(magicBaseFallback, magicCfg.customStyle, 'Show')
-          : magicBaseFallback;
-        const conds = [
-          'Rarity == Magic',
-          ...(magicMinIlvl > 0 ? [`ItemLevel >= ${magicMinIlvl}`] : [])
-        ];
-        for (const chunk of chunkArray(selectedNormalBases, MAX_BASETYPES_PER_BLOCK)) {
-          const quoted = chunk.map(escapeQuoted).join(' ');
-          tierListBaseBlocks.push(
-            renderBlock(
-              'Show',
-              [...conds, `BaseType == ${quoted}`],
-              magicStyle,
-              `Items Tab: Selected Magic Base${magicMinIlvl > 0 ? ` [ilvl ${magicMinIlvl}+]` : ''}`
-            )
-          );
-        }
+      } else {
+        tierListBaseBlocks.push(
+          renderBlock(
+            'Show',
+            [...conds, ALL_GEAR_AND_JEWELLERY_CLASSES],
+            magicStyle,
+            `Items Tab: All Magic Bases${magicMinIlvl > 0 ? ` [ilvl ${magicMinIlvl}+]` : ''}`
+          )
+        );
       }
     }
 
@@ -2855,7 +2957,29 @@ export function buildMarketFilter(
           `UnidentifiedItemTier >= ${gt.minUnidentifiedTier}`,
           `ItemLevel >= ${gtIlvl}`
         ];
-        if (gt.onlyGoodBases && effectiveBasesForTiers.allEndgameGear.length > 0) {
+        if (gt.onlySelectedBases) {
+          if (selectedNormalBases.length > 0) {
+            for (const chunk of chunkArray(selectedNormalBases, MAX_BASETYPES_PER_BLOCK)) {
+              const quoted = chunk.map(escapeQuoted).join(' ');
+              tierListBaseBlocks.push(
+                renderBlock(
+                  gt.action,
+                  [...rareConds, `BaseType == ${quoted}`],
+                  rareTierStyle,
+                  `Gear Tier ${gt.id} (Rare): ${gt.label} (Selected bases, ilvl ${gtIlvl}+)`
+                )
+              );
+              tierListBaseBlocks.push(
+                renderBlock(
+                  gt.action,
+                  [...magicConds, `BaseType == ${quoted}`],
+                  magicTierStyle,
+                  `Gear Tier ${gt.id} (Magic): ${gt.label} (Selected bases, ilvl ${gtIlvl}+)`
+                )
+              );
+            }
+          }
+        } else if (gt.onlyGoodBases && effectiveBasesForTiers.allEndgameGear.length > 0) {
           for (const chunk of chunkArray(effectiveBasesForTiers.allEndgameGear, MAX_BASETYPES_PER_BLOCK)) {
             const quoted = chunk.map(escapeQuoted).join(' ');
             tierListBaseBlocks.push(

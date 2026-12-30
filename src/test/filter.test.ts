@@ -1483,3 +1483,104 @@ test('supports independent Life (HP) and Mana (MP) flask toggles in both normal 
   assert.match(offBuilt.filterText, /Hide\r?\n    Rarity <= Magic\r?\n    Class == "Life Flasks" "Mana Flasks"/);
   assert.doesNotMatch(offBuilt.filterText, /E-Tier Quality Flasks/);
 });
+
+test('supports dedicated crafting highlight and independent onlySelectedBases toggles for Normal/Magic/Tiers', () => {
+  const snap = createMockSnapshot();
+
+  // Case 1: craftingHighlight OFF completely suppresses legacy green BaseDefencePercentile rule even in normal mode
+  const craftOff = createDefaultConfig();
+  craftOff.filter.useTierListMode = true;
+  craftOff.filter.gearRules = {
+    ...craftOff.filter.gearRules!,
+    onlySelectedGearTiers: false,
+    craftingHighlight: {
+      enabled: false,
+      minItemLevel: 81,
+      minDefencePercentile: 90,
+      onlySelectedBases: false,
+      customStyle: { backgroundColor: [18, 82, 46, 248] }
+    }
+  };
+  const craftOffBuilt = buildMarketFilter(craftOff, snap);
+  assert.deepEqual(craftOffBuilt.validationErrors, []);
+  assert.doesNotMatch(craftOffBuilt.filterText, /BaseDefencePercentile >=/);
+
+  // Case 2: craftingHighlight ON with custom style + onlySelectedBases=true,
+  // Normal/Magic independent (onlySelectedBases=false), and T5 scoped to selectedNormalBases only
+  const customCfg = createDefaultConfig();
+  customCfg.filter.useTierListMode = true;
+  customCfg.filter.gearTiers = [
+    {
+      id: 'T5',
+      label: 'T5 Selected',
+      minUnidentifiedTier: 5,
+      minItemLevel: 82,
+      action: 'Show',
+      onlyGoodBases: false,
+      onlySelectedBases: true,
+      fontSize: 44,
+      textColor: [255, 255, 255, 255],
+      borderColor: [255, 0, 255, 255],
+      backgroundColor: [60, 0, 60, 255],
+      playEffect: 'Pink',
+      minimapIcon: null,
+      alertSound: null
+    }
+  ];
+  customCfg.filter.gearRules = {
+    ...customCfg.filter.gearRules!,
+    onlySelectedGearTiers: true,
+    selectedNormalBases: ['Warbow', 'Utzaal Cuirass'],
+    craftingHighlight: {
+      enabled: true,
+      minItemLevel: 83,
+      minDefencePercentile: 95,
+      onlySelectedBases: true,
+      customStyle: {
+        fontSize: 42,
+        textColor: [255, 255, 255, 255],
+        borderColor: [0, 255, 255, 255],
+        backgroundColor: [0, 60, 80, 250],
+        playEffect: 'Cyan'
+      }
+    },
+    normalBaseHighlight: {
+      enabled: true,
+      minItemLevel: 80,
+      onlySelectedBases: false,
+      customStyle: { fontSize: 38, playEffect: 'White Temp' }
+    },
+    magicBaseHighlight: {
+      enabled: true,
+      minItemLevel: 81,
+      onlySelectedBases: false,
+      customStyle: { fontSize: 38, playEffect: 'Blue Temp' }
+    }
+  };
+  const customBuilt = buildMarketFilter(customCfg, snap);
+  assert.deepEqual(customBuilt.validationErrors, []);
+  assert.match(customBuilt.filterText, /Items Tab: Crafting Bases \[Selected, Def 95%\+, ilvl 83\+\]\r?\nShow\r?\n    Rarity <= Rare\r?\n    BaseDefencePercentile >= 95\r?\n    ItemLevel >= 83\r?\n    BaseType == "Warbow" "Utzaal Cuirass"\r?\n    SetFontSize 42/);
+  assert.match(customBuilt.filterText, /PlayEffect Cyan/);
+  assert.match(customBuilt.filterText, /Items Tab: All Normal Bases \[ilvl 80\+\]\r?\nShow\r?\n    Rarity == Normal\r?\n    ItemLevel >= 80\r?\n    Class == "Amulets" "Rings"/);
+  assert.match(customBuilt.filterText, /Items Tab: All Magic Bases \[ilvl 81\+\]\r?\nShow\r?\n    Rarity == Magic\r?\n    ItemLevel >= 81\r?\n    Class == "Amulets" "Rings"/);
+  assert.match(customBuilt.filterText, /Gear Tier T5 \(Rare\): T5 Selected \(Selected bases, ilvl 82\+\)\r?\nShow\r?\n    Rarity == Rare\r?\n    UnidentifiedItemTier >= 5\r?\n    ItemLevel >= 82\r?\n    BaseType == "Warbow" "Utzaal Cuirass"/);
+
+  // Case 3: craftingHighlight ON with onlySelectedBases=false applies to all defence classes independently
+  const craftAll = createDefaultConfig();
+  craftAll.filter.useTierListMode = true;
+  craftAll.filter.gearRules = {
+    ...craftAll.filter.gearRules!,
+    onlySelectedGearTiers: true,
+    selectedNormalBases: [],
+    craftingHighlight: {
+      enabled: true,
+      minItemLevel: 82,
+      minDefencePercentile: 92,
+      onlySelectedBases: false,
+      customStyle: { fontSize: 40, playEffect: 'Green' }
+    }
+  };
+  const craftAllBuilt = buildMarketFilter(craftAll, snap);
+  assert.deepEqual(craftAllBuilt.validationErrors, []);
+  assert.match(craftAllBuilt.filterText, /Items Tab: Crafting Bases \[All, Def 92%\+, ilvl 82\+\]\r?\nShow\r?\n    Rarity <= Rare\r?\n    BaseDefencePercentile >= 92\r?\n    ItemLevel >= 82\r?\n    Class == "Body Armours" "Helmets" "Gloves" "Boots"/);
+});

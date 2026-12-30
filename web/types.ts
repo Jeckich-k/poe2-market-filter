@@ -176,6 +176,15 @@ export interface SlotItemLevelRule {
 export interface SelectedBaseHighlightConfig {
   enabled: boolean;
   minItemLevel: number;
+  onlySelectedBases?: boolean;
+  customStyle: CustomItemStyle;
+}
+
+export interface CraftingHighlightConfig {
+  enabled: boolean;
+  minItemLevel: number;
+  minDefencePercentile: number;
+  onlySelectedBases: boolean;
   customStyle: CustomItemStyle;
 }
 
@@ -209,6 +218,7 @@ export interface GearRulesSettings {
   selectedNormalBases?: string[];
   normalBaseHighlight?: SelectedBaseHighlightConfig;
   magicBaseHighlight?: SelectedBaseHighlightConfig;
+  craftingHighlight?: CraftingHighlightConfig;
   slotRules?: Partial<Record<ItemSlotKey, SlotItemLevelRule>>;
 }
 
@@ -230,6 +240,7 @@ export interface GearTierConfig {
   minItemLevel: number;
   action: 'Show' | 'Hide';
   onlyGoodBases: boolean;
+  onlySelectedBases?: boolean;
   fontSize: number;
   textColor: RgbaColor;
   borderColor: RgbaColor;

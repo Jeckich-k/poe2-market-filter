@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Eye, FlaskConical, HelpCircle, Pencil, Save, Search, ShieldCheck, X } from 'lucide-react';
 import type {
+  CraftingHighlightConfig,
   CustomItemStyle,
   FilterGroupKey,
   GearTierConfig,
@@ -376,11 +377,13 @@ const SimpleDropdown: React.FC<{
 type ModalTarget =
   | { kind: 'col'; colKey: ItemColKey }
   | { kind: 'gearTier'; tierId: GearTierId }
-  | { kind: 'baseRarity'; rarity: 'normal' | 'magic' };
+  | { kind: 'baseRarity'; rarity: 'normal' | 'magic' }
+  | { kind: 'crafting' };
 
 const DEFAULT_NORMAL_HIGHLIGHT: SelectedBaseHighlightConfig = {
   enabled: true,
   minItemLevel: 80,
+  onlySelectedBases: true,
   customStyle: {
     fontSize: 38,
     textColor: [242, 244, 248, 255],
@@ -395,6 +398,7 @@ const DEFAULT_NORMAL_HIGHLIGHT: SelectedBaseHighlightConfig = {
 const DEFAULT_MAGIC_HIGHLIGHT: SelectedBaseHighlightConfig = {
   enabled: true,
   minItemLevel: 80,
+  onlySelectedBases: true,
   customStyle: {
     fontSize: 38,
     textColor: [136, 170, 255, 255],
@@ -403,6 +407,22 @@ const DEFAULT_MAGIC_HIGHLIGHT: SelectedBaseHighlightConfig = {
     playEffect: 'Blue Temp',
     minimapIcon: { size: 1, color: 'Blue', shape: 'Diamond' },
     alertSound: { id: 2, volume: 220 }
+  }
+};
+
+const DEFAULT_CRAFTING_HIGHLIGHT: CraftingHighlightConfig = {
+  enabled: false,
+  minItemLevel: 81,
+  minDefencePercentile: 90,
+  onlySelectedBases: false,
+  customStyle: {
+    fontSize: 41,
+    textColor: [230, 255, 220, 255],
+    borderColor: [50, 235, 130, 255],
+    backgroundColor: [18, 82, 46, 248],
+    playEffect: 'Green',
+    minimapIcon: { size: 1, color: 'Green', shape: 'Star' },
+    alertSound: { id: 2, volume: 240 }
   }
 };
 
@@ -511,6 +531,9 @@ export const ItemsTierTab: React.FC<Props> = ({
   const [magicHighlight, setMagicHighlight] = useState<SelectedBaseHighlightConfig>(
     config.filter.gearRules?.magicBaseHighlight ?? DEFAULT_MAGIC_HIGHLIGHT
   );
+  const [craftingHighlight, setCraftingHighlight] = useState<CraftingHighlightConfig>(
+    config.filter.gearRules?.craftingHighlight ?? DEFAULT_CRAFTING_HIGHLIGHT
+  );
   const [showLifeFlasks, setShowLifeFlasks] = useState<boolean>(
     config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
   );
@@ -536,6 +559,9 @@ export const ItemsTierTab: React.FC<Props> = ({
     if (config.filter.gearRules?.magicBaseHighlight) {
       setMagicHighlight(config.filter.gearRules.magicBaseHighlight);
     }
+    if (config.filter.gearRules?.craftingHighlight) {
+      setCraftingHighlight(config.filter.gearRules.craftingHighlight);
+    }
     setShowLifeFlasks(
       config.filter.gearRules?.showLifeFlasks ?? Boolean(config.filter.gearRules?.showFlasks ?? true)
     );
@@ -548,6 +574,7 @@ export const ItemsTierTab: React.FC<Props> = ({
     config.filter.gearRules?.selectedNormalBases,
     config.filter.gearRules?.normalBaseHighlight,
     config.filter.gearRules?.magicBaseHighlight,
+    config.filter.gearRules?.craftingHighlight,
     config.filter.gearRules?.showFlasks,
     config.filter.gearRules?.showLifeFlasks,
     config.filter.gearRules?.showManaFlasks,
@@ -603,13 +630,15 @@ export const ItemsTierTab: React.FC<Props> = ({
       showLife: showLifeFlasks,
       showMana: showManaFlasks,
       minIlvl: minFlaskIlvl
-    }
+    },
+    nextCraftingHl: CraftingHighlightConfig = craftingHighlight
   ) => {
     setDraftGearTiers(nextTiers);
     setOnlySelectedTiers(nextOnlySelected);
     setSelectedNormalBases(nextNormalBases);
     setNormalHighlight(nextNormalHl);
     setMagicHighlight(nextMagicHl);
+    setCraftingHighlight(nextCraftingHl);
     setShowLifeFlasks(nextFlasks.showLife);
     setShowManaFlasks(nextFlasks.showMana);
     setMinFlaskIlvl(nextFlasks.minIlvl);
@@ -624,6 +653,7 @@ export const ItemsTierTab: React.FC<Props> = ({
           selectedNormalBases: nextNormalBases,
           normalBaseHighlight: nextNormalHl,
           magicBaseHighlight: nextMagicHl,
+          craftingHighlight: nextCraftingHl,
           showLifeFlasks: nextFlasks.showLife,
           showManaFlasks: nextFlasks.showMana,
           showFlasks: nextFlasks.showLife || nextFlasks.showMana,
@@ -709,6 +739,33 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const handleApplyModal = async (res: StyleEditorModalResult) => {
     if (!modalTarget) return;
+    if (modalTarget.kind === 'crafting') {
+      const nextCfg: CraftingHighlightConfig = {
+        ...craftingHighlight,
+        enabled: !res.hidden,
+        customStyle: {
+          fontSize: res.fullStyle.fontSize,
+          textColor: res.fullStyle.textColor,
+          borderColor: res.fullStyle.borderColor,
+          backgroundColor: res.fullStyle.backgroundColor,
+          playEffect: res.fullStyle.playEffect ?? '',
+          minimapIcon: res.fullStyle.minimapIcon ?? null,
+          alertSound: res.fullStyle.alertSound ?? null,
+          disableDropSound: res.fullStyle.disableDropSound
+        }
+      };
+      await saveGearSettings(
+        draftGearTiers,
+        onlySelectedTiers,
+        selectedNormalBases,
+        normalHighlight,
+        magicHighlight,
+        undefined,
+        nextCfg
+      );
+      setModalTarget(null);
+      return;
+    }
     if (modalTarget.kind === 'baseRarity') {
       const isNormal = modalTarget.rarity === 'normal';
       const baseDef = isNormal ? DEFAULT_NORMAL_HIGHLIGHT : DEFAULT_MAGIC_HIGHLIGHT;
@@ -716,6 +773,7 @@ export const ItemsTierTab: React.FC<Props> = ({
       const nextCfg: SelectedBaseHighlightConfig = {
         enabled: !res.hidden,
         minItemLevel: cur.minItemLevel,
+        onlySelectedBases: cur.onlySelectedBases ?? true,
         customStyle: {
           fontSize: res.fullStyle.fontSize,
           textColor: res.fullStyle.textColor,
@@ -767,6 +825,19 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const handleResetModal = async () => {
     if (!modalTarget) return;
+    if (modalTarget.kind === 'crafting') {
+      await saveGearSettings(
+        draftGearTiers,
+        onlySelectedTiers,
+        selectedNormalBases,
+        normalHighlight,
+        magicHighlight,
+        undefined,
+        DEFAULT_CRAFTING_HIGHLIGHT
+      );
+      setModalTarget(null);
+      return;
+    }
     if (modalTarget.kind === 'baseRarity') {
       if (modalTarget.rarity === 'normal') {
         await saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases, DEFAULT_NORMAL_HIGHLIGHT, magicHighlight);
@@ -793,15 +864,38 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const modalProps = (() => {
     if (!modalTarget) return null;
+    if (modalTarget.kind === 'crafting') {
+      const cs = craftingHighlight.customStyle;
+      const def = DEFAULT_CRAFTING_HIGHLIGHT.customStyle;
+      return {
+        targetName: 'ПРЕДМЕТЫ ДЛЯ КРАФТА (CRAFTING)',
+        previewLabel: selectedNormalBases[0] ?? 'Utzaal Cuirass',
+        subtitle: `Подсветка баз для крафта (ilvl ≥ ${craftingHighlight.minItemLevel}, BaseDef ≥ ${craftingHighlight.minDefencePercentile}%)`,
+        initialHidden: !craftingHighlight.enabled,
+        initialStyle: {
+          fontSize: cs.fontSize ?? def.fontSize!,
+          textColor: cs.textColor ?? def.textColor!,
+          borderColor: cs.borderColor ?? def.borderColor!,
+          backgroundColor: cs.backgroundColor ?? def.backgroundColor!,
+          playEffect: cs.playEffect ?? def.playEffect,
+          minimapIcon: cs.minimapIcon !== undefined ? cs.minimapIcon : def.minimapIcon ?? null,
+          alertSound: cs.alertSound !== undefined ? cs.alertSound : def.alertSound ?? null,
+          disableDropSound: cs.disableDropSound ?? false
+        },
+        initialOverrideFlags: null,
+        hasCustomOverride: true
+      };
+    }
     if (modalTarget.kind === 'baseRarity') {
       const isNormal = modalTarget.rarity === 'normal';
       const hl = isNormal ? normalHighlight : magicHighlight;
       const def = isNormal ? DEFAULT_NORMAL_HIGHLIGHT : DEFAULT_MAGIC_HIGHLIGHT;
       const cs = hl.customStyle;
+      const isOnlySel = hl.onlySelectedBases ?? true;
       return {
         targetName: isNormal ? 'ОБЫЧНЫЕ БАЗЫ (NORMAL)' : 'ВОЛШЕБНЫЕ БАЗЫ (MAGIC)',
         previewLabel: selectedNormalBases[0] ?? (isNormal ? 'Gold Ring (Normal)' : 'Gold Ring (Magic)'),
-        subtitle: `Подсветка выбранных ${isNormal ? 'обычных (белых)' : 'волшебных (синих)'} баз (ilvl ≥ ${hl.minItemLevel})`,
+        subtitle: `Подсветка ${isOnlySel ? 'выбранных' : 'всех'} ${isNormal ? 'обычных (белых)' : 'волшебных (синих)'} баз (ilvl ≥ ${hl.minItemLevel})`,
         initialHidden: !hl.enabled,
         initialStyle: {
           fontSize: cs.fontSize ?? def.customStyle.fontSize!,
@@ -1080,18 +1174,40 @@ export const ItemsTierTab: React.FC<Props> = ({
                     />
                   </label>
 
-                  <label className="it-tier-good" title="Если включено — показывать этот тир только на топовых базах">
-                    <input
-                      type="checkbox"
-                      checked={gt.onlyGoodBases}
-                      onChange={(e) => {
-                        const next = [...draftGearTiers];
-                        next[idx] = { ...gt, onlyGoodBases: e.target.checked };
-                        void saveGearSettings(next, onlySelectedTiers, selectedNormalBases);
-                      }}
-                    />
-                    <span>Только топ базы</span>
-                  </label>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+                    <label className="it-tier-good" title="Если включено — показывать этот тир только на топовых базах">
+                      <input
+                        type="checkbox"
+                        checked={gt.onlyGoodBases && !gt.onlySelectedBases}
+                        onChange={(e) => {
+                          const next = [...draftGearTiers];
+                          next[idx] = {
+                            ...gt,
+                            onlyGoodBases: e.target.checked,
+                            onlySelectedBases: e.target.checked ? false : gt.onlySelectedBases
+                          };
+                          void saveGearSettings(next, onlySelectedTiers, selectedNormalBases);
+                        }}
+                      />
+                      <span>Только топ базы</span>
+                    </label>
+                    <label className="it-tier-good" title="Если включено — применять этот тир ТОЛЬКО к выбранным ниже базам">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(gt.onlySelectedBases)}
+                        onChange={(e) => {
+                          const next = [...draftGearTiers];
+                          next[idx] = {
+                            ...gt,
+                            onlySelectedBases: e.target.checked,
+                            onlyGoodBases: e.target.checked ? false : gt.onlyGoodBases
+                          };
+                          void saveGearSettings(next, onlySelectedTiers, selectedNormalBases);
+                        }}
+                      />
+                      <span>Только выбранные</span>
+                    </label>
+                  </div>
                 </div>
               </div>
             );
@@ -1193,6 +1309,144 @@ export const ItemsTierTab: React.FC<Props> = ({
           </div>
         </div>
 
+        {/* Dedicated Crafting Items Highlight Card (BaseDefencePercentile / ilvl / Style / Show-Hide / Selected-only) */}
+        {(() => {
+          const cs = craftingHighlight.customStyle;
+          const def = DEFAULT_CRAFTING_HIGHLIGHT.customStyle;
+          const txt = cs.textColor ?? def.textColor!;
+          const brd = cs.borderColor ?? def.borderColor!;
+          const bg = cs.backgroundColor ?? def.backgroundColor!;
+          const fontPx = Math.max(11, Math.min(16, Math.round((cs.fontSize ?? 41) * 0.36)));
+          const beam = cs.playEffect?.trim() || 'Нет';
+          const ico = cs.minimapIcon ? `${cs.minimapIcon.color} ${cs.minimapIcon.shape}` : 'Нет';
+          const snd = cs.alertSound && cs.alertSound.volume > 0 ? `#${cs.alertSound.id} (${cs.alertSound.volume})` : 'Тихо';
+          const patchCraft = (patch: Partial<CraftingHighlightConfig>) => {
+            const next = { ...craftingHighlight, ...patch };
+            void saveGearSettings(
+              draftGearTiers,
+              onlySelectedTiers,
+              selectedNormalBases,
+              normalHighlight,
+              magicHighlight,
+              undefined,
+              next
+            );
+          };
+
+          return (
+            <div className={`it-tier-card ${craftingHighlight.enabled ? 'is-on' : 'is-off'}`} style={{ marginTop: 10 }}>
+              <div className="it-tier-card-top">
+                <button
+                  type="button"
+                  className="it-tier-toggle"
+                  onClick={() => patchCraft({ enabled: !craftingHighlight.enabled })}
+                  title="Включить или полностью скрыть подсветку предметов для крафта"
+                >
+                  <span className="it-tier-check">{craftingHighlight.enabled ? <Check size={12} /> : null}</span>
+                  <strong>Предметы для крафта (BaseDefencePercentile)</strong>
+                  <span className="it-tier-sub">
+                    {craftingHighlight.onlySelectedBases
+                      ? `Только выбранные (${selectedNormalBases.length})`
+                      : 'Все базы защиты'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="btn sm it-tier-style-btn"
+                  onClick={() => setModalTarget({ kind: 'crafting' })}
+                >
+                  <Pencil size={11} />
+                  Цвет / Стиль
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="it-tier-preview-box"
+                onClick={() => setModalTarget({ kind: 'crafting' })}
+              >
+                <span
+                  className="it-tier-preview-pill"
+                  style={{
+                    fontSize: `${fontPx}px`,
+                    color: rgbaCss(txt),
+                    borderColor: rgbaCss(brd),
+                    backgroundColor: rgbaCss(bg),
+                    opacity: craftingHighlight.enabled ? 1 : 0.35,
+                    textDecoration: craftingHighlight.enabled ? 'none' : 'line-through'
+                  }}
+                >
+                  {craftingHighlight.onlySelectedBases && selectedNormalBases[0]
+                    ? selectedNormalBases[0]
+                    : 'Utzaal Cuirass'} (Craft {craftingHighlight.minDefencePercentile > 0 ? `${craftingHighlight.minDefencePercentile}%+` : 'Any'})
+                </span>
+              </button>
+
+              <div className="it-tier-card-meta">
+                <span>Луч: <strong>{beam}</strong></span>
+                <span>Иконка: <strong>{ico}</strong></span>
+                <span>Звук: <strong>{snd}</strong></span>
+              </div>
+
+              <div className="it-tier-card-bottom" style={{ flexWrap: 'wrap', gap: 12 }}>
+                <label className="it-tier-ilvl" title="Минимальный ItemLevel для предметов для крафта">
+                  <span>ilvl ≥</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={86}
+                    value={craftingHighlight.minItemLevel}
+                    onChange={(e) => {
+                      const v = Math.max(0, Math.min(86, Number(e.target.value) || 0));
+                      setCraftingHighlight((p) => ({ ...p, minItemLevel: v }));
+                    }}
+                    onBlur={(e) => {
+                      const v = Math.max(0, Math.min(86, Number(e.target.value) || 0));
+                      patchCraft({ minItemLevel: v });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                  />
+                </label>
+
+                <label className="it-tier-ilvl" title="Минимальный базовый ролл защиты (0 = любой ролл, без условия BaseDefencePercentile)">
+                  <span>Def ≥ %</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={craftingHighlight.minDefencePercentile}
+                    onChange={(e) => {
+                      const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                      setCraftingHighlight((p) => ({ ...p, minDefencePercentile: v }));
+                    }}
+                    onBlur={(e) => {
+                      const v = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                      patchCraft({ minDefencePercentile: v });
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                  />
+                </label>
+
+                <label
+                  className="it-tier-good"
+                  title="Если включено — применять подсветку крафта ТОЛЬКО к выбранным ниже базам; если выключено — работает независимо на всех базах защиты"
+                >
+                  <input
+                    type="checkbox"
+                    checked={craftingHighlight.onlySelectedBases}
+                    onChange={(e) => patchCraft({ onlySelectedBases: e.target.checked })}
+                  />
+                  <span>Только выбранные базы</span>
+                </label>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Selected Normal & Magic Bases Picker (3 columns with icons + independent Normal/Magic style cards) */}
         <div className="it-normal-section">
           <div className="it-normal-head-row">
@@ -1287,7 +1541,7 @@ export const ItemsTierTab: React.FC<Props> = ({
                     <span>Звук: <strong>{snd}</strong></span>
                   </div>
 
-                  <div className="it-tier-card-bottom">
+                  <div className="it-tier-card-bottom" style={{ flexWrap: 'wrap', gap: 10 }}>
                     <label className="it-tier-ilvl">
                       <span>ilvl ≥</span>
                       <input
@@ -1316,8 +1570,22 @@ export const ItemsTierTab: React.FC<Props> = ({
                         }}
                       />
                     </label>
+                    <label
+                      className="it-tier-good"
+                      title="Если включено — применять ТОЛЬКО к выбранным ниже базам; если выключено — ко всем предметам этой редкости независимо от списка баз"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={hl.onlySelectedBases ?? true}
+                        onChange={(e) => patchHl({ onlySelectedBases: e.target.checked })}
+                      />
+                      <span>Только выбранные базы</span>
+                    </label>
                     <span className="muted" style={{ fontSize: '0.73rem' }}>
-                      {hl.minItemLevel > 0 ? `С ${hl.minItemLevel} уровня` : 'Любой уровень'}
+                      {(hl.onlySelectedBases ?? true)
+                        ? `Только из ${selectedNormalBases.length}`
+                        : 'Все базы'}
+                      {hl.minItemLevel > 0 ? ` · ${hl.minItemLevel}+` : ''}
                     </span>
                   </div>
                 </div>
