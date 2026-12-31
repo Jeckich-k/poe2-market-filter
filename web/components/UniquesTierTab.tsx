@@ -159,7 +159,6 @@ export const UniquesTierTab: React.FC<Props> = ({
         }
       }
     });
-    await onGenerateFilter();
   };
   const [customThresholds, setCustomThresholds] = useState<UniqueThresholds | null>(() =>
     loadJsonStorage<UniqueThresholds | null>(THRESHOLDS_STORAGE_KEY, null)

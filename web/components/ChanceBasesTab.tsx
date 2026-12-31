@@ -173,7 +173,6 @@ export const ChanceBasesTab: React.FC<Props> = ({
         }
       }
     });
-    await onGenerateFilter();
   };
 
   const loadUniques = useCallback(async () => {

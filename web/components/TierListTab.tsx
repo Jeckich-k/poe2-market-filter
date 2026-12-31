@@ -580,7 +580,6 @@ export const TierListTab: React.FC<Props> = ({
         : t
     );
     await onSaveConfig({ filter: { ...config.filter, useTierListMode: true, tiers: nextTiers } });
-    await onGenerateFilter();
     setModalTarget(null);
   };
 
@@ -596,7 +595,6 @@ export const TierListTab: React.FC<Props> = ({
 
   const handleSaveThresholds = async () => {
     await onSaveConfig({ filter: { ...config.filter, tiers: draftTiers } });
-    await onGenerateFilter();
   };
 
   // Compute modal props from modalTarget

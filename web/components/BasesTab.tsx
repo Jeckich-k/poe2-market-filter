@@ -130,7 +130,7 @@ export const BasesTab: React.FC<Props> = ({
                 gearRules: nextGear,
                 baseLists
               }
-            }).then(() => onGenerateFilter());
+            });
           }
         }}
         onSaveAndGenerate={handleSaveAndGenerate}

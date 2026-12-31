@@ -755,7 +755,6 @@ export const ItemsTierTab: React.FC<Props> = ({
         }
       }
     });
-    await onGenerateFilter();
   };
 
   const toggleNormalBase = (baseType: string) => {
@@ -777,6 +776,7 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   const handleSaveGearAndBases = async () => {
     await saveGearSettings(draftGearTiers, onlySelectedTiers, selectedNormalBases);
+    await onGenerateFilter();
   };
 
   const saveColStyles = async (next: Partial<Record<ItemColKey, SavedStyle>>) => {
@@ -790,7 +790,6 @@ export const ItemsTierTab: React.FC<Props> = ({
         }
       }
     });
-    await onGenerateFilter();
   };
 
   const filteredEntries = useMemo(() => {

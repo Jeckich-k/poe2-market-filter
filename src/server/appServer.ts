@@ -469,13 +469,10 @@ export class Poe2FilterAppServer {
         }
 
         this.rescheduleAutoSync();
-        if (this.snapshot && ('filter' in patch || updated.league !== prevLeague)) {
-          this.scheduleFilterRebuild();
-        }
         return sendJson(res, 200, {
           config: this.configManager.getPublicConfig(),
           watcherRunning: this.watcher.isRunning(),
-          autoWriteScheduled: Boolean(this.snapshot && ('filter' in patch || updated.league !== prevLeague))
+          autoWriteScheduled: false
         });
       }
 
@@ -495,9 +492,6 @@ export class Poe2FilterAppServer {
             tiers: nextTiers
           }
         });
-        if (this.snapshot) {
-          this.scheduleFilterRebuild();
-        }
         return sendJson(res, 200, { config: this.configManager.getPublicConfig(), strictness: updated.filter.strictness });
       }
 
@@ -1242,8 +1236,6 @@ export class Poe2FilterAppServer {
           this.lastFilterResult = summary;
           filterResultSummary = summary;
           this.broadcast('filter-generated', summary);
-        } else if (this.snapshot) {
-          this.scheduleFilterRebuild();
         }
 
         return sendJson(res, 200, {
@@ -1305,8 +1297,6 @@ export class Poe2FilterAppServer {
           this.lastFilterResult = summary;
           filterResultSummary = summary;
           this.broadcast('filter-generated', summary);
-        } else if (this.snapshot) {
-          this.scheduleFilterRebuild();
         }
 
         return sendJson(res, 200, {

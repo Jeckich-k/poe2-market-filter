@@ -208,6 +208,20 @@ button.btn.sm.scout-icon-btn {
   flex-shrink: 0;
 }
 
+.pending-save-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #fde047;
+  box-shadow: 0 0 8px rgba(253, 224, 71, 0.9);
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+
+button.btn.primary.sm.has-pending-save {
+  box-shadow: 0 0 0 1px rgba(253, 224, 71, 0.65), 0 0 12px rgba(240, 196, 94, 0.35);
+}
+
 .loot-mini-slider {
   display: flex;
   flex-direction: column;

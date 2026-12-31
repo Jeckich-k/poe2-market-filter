@@ -56,6 +56,7 @@ export const App: React.FC = () => {
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveModalMode, setSaveModalMode] = useState<SaveFilterModalMode>('request-permission');
   const [saveModalError, setSaveModalError] = useState<string | null>(null);
+  const [hasPendingChanges, setHasPendingChanges] = useState(false);
 
   const loadState = useCallback(async () => {
     try {
@@ -142,10 +143,11 @@ export const App: React.FC = () => {
       const data = await runtime.saveConfig(patch);
       setConfig(data.config);
       setWatcherRunning(Boolean(data.watcherRunning));
+      setHasPendingChanges(true);
       await loadState();
       setBanner({
         kind: 'info',
-        text: runtime.isStatic ? 'Настройки сохранены в браузере.' : 'Настройки сохранены.'
+        text: 'Настройки сохранены. Нажмите «Сохранить фильтр» или «Применить», чтобы обновить .filter для игры.'
       });
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
@@ -159,7 +161,8 @@ export const App: React.FC = () => {
     try {
       const data = await runtime.applyPreset(strictness);
       if (data.config) setConfig(data.config);
-      setBanner({ kind: 'info', text: `Применён пресет строгости: ${strictness}` });
+      setHasPendingChanges(true);
+      setBanner({ kind: 'info', text: `Применён пресет строгости: ${strictness}. Нажмите «Сохранить фильтр», чтобы обновить .filter.` });
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -194,6 +197,7 @@ export const App: React.FC = () => {
     try {
       const data = await runtime.generateFilter({ download: runtime.isStatic });
       setLastFilterResult(data.filterResult);
+      setHasPendingChanges(false);
       const savedPath = data.filterResult.writtenPaths[data.filterResult.writtenPaths.length - 1] ?? 'PoE2MarketSync.filter';
       setBanner({
         kind: 'info',
@@ -214,6 +218,7 @@ export const App: React.FC = () => {
     const text = data.filterText ?? '';
     await writeFilterFileToHandle(handle, filename, text);
     setLastFilterResult(data.filterResult);
+    setHasPendingChanges(false);
     const label = folderLabel || handle.name;
     setBanner({
       kind: 'info',
@@ -233,6 +238,7 @@ export const App: React.FC = () => {
     }
     const data = await runtime.generateFilter({ download: false });
     setLastFilterResult(data.filterResult);
+    setHasPendingChanges(false);
     await loadState();
     const written = data.filterResult.writtenPaths;
     const savedPath = written[written.length - 1] ?? 'PoE2MarketSync.filter';
@@ -412,6 +418,7 @@ export const App: React.FC = () => {
     try {
       const data = await runtime.generateFilter({ download: true });
       setLastFilterResult(data.filterResult);
+      setHasPendingChanges(false);
       const fileLabel = data.filterResult.writtenPaths[0] ?? 'PoE2MarketSync.filter';
       setBanner({
         kind: 'info',
@@ -437,12 +444,15 @@ export const App: React.FC = () => {
       setConfig(data.config);
       if (data.filterResult) {
         setLastFilterResult(data.filterResult);
+        setHasPendingChanges(false);
         setBanner({
           kind: 'info',
           text: runtime.isStatic
             ? `Правило для "${rule.name}" сохранено в браузере.`
             : `Правило для "${rule.name}" сохранено и записано в .filter.`
         });
+      } else {
+        setHasPendingChanges(true);
       }
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
@@ -633,13 +643,14 @@ export const App: React.FC = () => {
           </button>
 
           <button
-            className="btn primary sm"
+            className={`btn primary sm ${hasPendingChanges ? 'has-pending-save' : ''}`}
             disabled={busy}
             onClick={() => void handleSaveFilterClick()}
-            title="Сохранить файл .filter"
+            title={hasPendingChanges ? 'Есть несохранённые изменения — нажмите, чтобы обновить .filter' : 'Сохранить файл .filter'}
           >
             <Save size={13} />
             Сохранить фильтр
+            {hasPendingChanges && <span className="pending-save-dot" aria-hidden="true" />}
           </button>
         </nav>
       </header>
@@ -658,7 +669,7 @@ export const App: React.FC = () => {
           busy={busy}
           isStaticMode={runtime.isStatic}
           onSyncAll={handleSyncAll}
-          onGenerateFilter={handleGenerateFilter}
+          onGenerateFilter={handleSaveFilterClick}
           onSaveConfig={handleSaveConfig}
           onOpenFilterTab={() => setTab('tier-list')}
           onExportSettings={handleExportSettings}
@@ -687,7 +698,7 @@ export const App: React.FC = () => {
           onApplyDefaultHighlights={handleApplyDefaultHighlights}
           onSaveItemRule={handleSaveItemRule}
           onSavePresets={handleSavePresets}
-          onGenerateFilter={handleGenerateFilter}
+          onGenerateFilter={handleSaveFilterClick}
           onExportSettings={handleExportSettings}
           onOpenImportModal={() => setShareModalOpen(true)}
         />
@@ -704,7 +715,7 @@ export const App: React.FC = () => {
           onSaveConfig={handleSaveConfig}
           onApplyPreset={handleApplyPreset}
           onSavePresets={handleSavePresets}
-          onGenerateFilter={handleGenerateFilter}
+          onGenerateFilter={handleSaveFilterClick}
         />
       )}
 
@@ -717,7 +728,7 @@ export const App: React.FC = () => {
           busy={busy}
           onSaveConfig={handleSaveConfig}
           onSavePresets={handleSavePresets}
-          onGenerateFilter={handleGenerateFilter}
+          onGenerateFilter={handleSaveFilterClick}
         />
       )}
 
@@ -728,7 +739,7 @@ export const App: React.FC = () => {
           busy={busy}
           onSaveConfig={handleSaveConfig}
           onSavePresets={handleSavePresets}
-          onGenerateFilter={handleGenerateFilter}
+          onGenerateFilter={handleSaveFilterClick}
         />
       )}
 
