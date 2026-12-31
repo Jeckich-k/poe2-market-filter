@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, Eye, FlaskConical, HelpCircle, Pencil, Save, Search, ShieldCheck, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Eye, FlaskConical, HelpCircle, List, Pencil, Save, Search, ShieldCheck, X } from 'lucide-react';
+import { resolveEffectiveBaseLists } from '../../src/filter/goodGearBases';
 import { runtime } from '../services/runtime';
 import type {
   ChanceBasesHighlightConfig,
   CraftingHighlightConfig,
+  CustomBaseLists,
   CustomItemStyle,
   ExceptionalHighlightConfig,
   FilterGroupKey,
@@ -19,6 +21,7 @@ import { NormalBaseIcon } from './NormalBaseIcon';
 import { StyleEditorModal, type StyleEditorModalResult } from './StyleEditorModal';
 import { TierHeaderPreview, type TierPreviewStyle } from './TierHeaderPreview';
 import { rgbaCss, upsertStylePreset } from './StyleEditor';
+import { TopBasesModal } from './TopBasesModal';
 
 interface Props {
   config: PublicAppConfig;
@@ -575,6 +578,11 @@ export const ItemsTierTab: React.FC<Props> = ({
   const [normalCatalog, setNormalCatalog] = useState<Array<{ baseType: string; ruName?: string; group: string }>>([]);
   const [normalSearch, setNormalSearch] = useState('');
   const [onlySelectedBasesView, setOnlySelectedBasesView] = useState(false);
+  const [topBasesModalOpen, setTopBasesModalOpen] = useState(false);
+  const effectiveTopBases = useMemo(
+    () => resolveEffectiveBaseLists(config.filter.baseLists),
+    [config.filter.baseLists]
+  );
 
   const [normalHighlight, setNormalHighlight] = useState<SelectedBaseHighlightConfig>(
     config.filter.gearRules?.normalBaseHighlight ?? DEFAULT_NORMAL_HIGHLIGHT
@@ -1361,6 +1369,15 @@ export const ItemsTierTab: React.FC<Props> = ({
             <button type="button" className="btn sm" onClick={() => applyGearTierPreset([])}>
               Скрыть все тиры
             </button>
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => setTopBasesModalOpen(true)}
+              title="Посмотреть и настроить общий список топ-баз экипировки (кольца, амулеты/пояса, оружие, броня)"
+            >
+              <List size={13} />
+              Топ базы ({effectiveTopBases.allEndgameGear.length})
+            </button>
             <button type="button" className="btn primary sm" disabled={busy} onClick={() => void handleSaveGearAndBases()}>
               <Save size={13} />
               Применить к .filter
@@ -1463,22 +1480,45 @@ export const ItemsTierTab: React.FC<Props> = ({
                   </label>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
-                    <label className="it-tier-good" title="Если включено — показывать этот тир только на топовых базах">
-                      <input
-                        type="checkbox"
-                        checked={gt.onlyGoodBases && !gt.onlySelectedBases}
-                        onChange={(e) => {
-                          const next = [...draftGearTiers];
-                          next[idx] = {
-                            ...gt,
-                            onlyGoodBases: e.target.checked,
-                            onlySelectedBases: e.target.checked ? false : gt.onlySelectedBases
-                          };
-                          void saveGearSettings(next, onlySelectedTiers, selectedNormalBases);
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <label
+                        className="it-tier-good"
+                        title={`Если включено — показывать этот тир только на базах из общего списка топ-баз (${effectiveTopBases.allEndgameGear.length} шт.)`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={gt.onlyGoodBases && !gt.onlySelectedBases}
+                          onChange={(e) => {
+                            const next = [...draftGearTiers];
+                            next[idx] = {
+                              ...gt,
+                              onlyGoodBases: e.target.checked,
+                              onlySelectedBases: e.target.checked ? false : gt.onlySelectedBases
+                            };
+                            void saveGearSettings(next, onlySelectedTiers, selectedNormalBases);
+                          }}
+                        />
+                        <span>Только топ базы</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setTopBasesModalOpen(true)}
+                        title={`Показать и настроить список топ-баз (${effectiveTopBases.allEndgameGear.length} шт.)`}
+                        aria-label={`Показать и настроить список топ-баз (${effectiveTopBases.allEndgameGear.length} шт.)`}
+                        style={{
+                          background: 'transparent',
+                          border: '1px solid rgba(148, 163, 184, 0.35)',
+                          borderRadius: 4,
+                          color: '#cbd5e1',
+                          padding: '1px 5px',
+                          fontSize: '0.68rem',
+                          lineHeight: 1.3,
+                          cursor: 'pointer'
                         }}
-                      />
-                      <span>Только топ базы</span>
-                    </label>
+                      >
+                        {effectiveTopBases.allEndgameGear.length}
+                      </button>
+                    </div>
                     <label className="it-tier-good" title="Если включено — применять этот тир ТОЛЬКО к выбранным ниже базам">
                       <input
                         type="checkbox"
@@ -2506,6 +2546,23 @@ export const ItemsTierTab: React.FC<Props> = ({
           }}
         />
       )}
+      {/* Top Bases Viewer / Editor Modal */}
+      <TopBasesModal
+        open={topBasesModalOpen}
+        baseLists={config.filter.baseLists ?? {}}
+        gearTiers={draftGearTiers}
+        catalog={normalCatalog}
+        busy={busy}
+        onClose={() => setTopBasesModalOpen(false)}
+        onSave={async (next: CustomBaseLists) => {
+          await onSaveConfig({
+            filter: {
+              ...config.filter,
+              baseLists: next
+            }
+          });
+        }}
+      />
     </div>
   );
 };
