@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bookmark,
   Check,
@@ -56,6 +57,7 @@ export interface EditableStyleState {
   mapIconSize: 0 | 1 | 2;
   mapIconShape: string;
   beamEnabled: boolean;
+  beamColor: string;
   beamTemp: boolean;
   soundEnabled: boolean;
   soundId: number;
@@ -123,6 +125,7 @@ export interface StyleEditorModalProps {
   initialOverrideFlags?: CustomItemStyle | null;
   initialConditions?: StyleModalExtraConditions;
   showLevelRow?: boolean;
+  allowHide?: boolean;
   hasCustomOverride?: boolean;
   presets: StylePreset[];
   busy?: boolean;
@@ -420,6 +423,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
   initialOverrideFlags,
   initialConditions,
   showLevelRow = false,
+  allowHide = true,
   hasCustomOverride = false,
   presets,
   busy = false,
@@ -442,6 +446,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
       mapIconSize: initialStyle.minimapIcon?.size ?? 0,
       mapIconShape: initialStyle.minimapIcon?.shape ?? 'Circle',
       beamEnabled: parsedBeam.enabled,
+      beamColor: parsedBeam.color,
       beamTemp: parsedBeam.temp,
       soundEnabled: Boolean(initialStyle.alertSound),
       soundId: initialStyle.alertSound?.id ?? 6,
@@ -489,12 +494,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
 
-  const effectiveBeamHex = useMemo(() => {
-    const color = state.beamEnabled ? state.mapIconColor || 'Purple' : 'Purple';
-    return EFFECT_COLOR_HEX[color] ?? '#a855f7';
-  }, [state.beamEnabled, state.mapIconColor]);
-
-  const beamColorHex = EFFECT_COLOR_HEX[state.mapIconColor] ?? '#a855f7';
+  const beamColorHex = EFFECT_COLOR_HEX[state.beamColor] ?? '#a855f7';
   const mapIconColorHex = EFFECT_COLOR_HEX[state.mapIconColor] ?? '#a855f7';
 
   if (!open) return null;
@@ -504,7 +504,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
 
   const serializeCurrent = (): StyleEditorModalResult => {
     const playEffect = state.beamEnabled
-      ? `${state.mapIconColor}${state.beamTemp ? ' Temp' : ''}`
+      ? `${state.beamColor}${state.beamTemp ? ' Temp' : ''}`
       : '';
     const minimapIcon: MinimapIconConfig | null = state.mapIconEnabled
       ? {
@@ -548,10 +548,11 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
   const applyFromStyleObject = (styleObj: CustomItemStyle, hiddenFlag?: boolean) => {
     const parsedBeam = parsePlayEffect(styleObj.playEffect);
     setState((prev) => ({
-      hidden: hiddenFlag !== undefined ? hiddenFlag : prev.hidden,
+      hidden: allowHide && (hiddenFlag ?? prev.hidden),
       mapIconEnabled:
         styleObj.minimapIcon === null ? false : Boolean(styleObj.minimapIcon),
-      mapIconColor: styleObj.minimapIcon?.color ?? parsedBeam.color ?? prev.mapIconColor,
+      mapIconColor: styleObj.minimapIcon?.color ?? prev.mapIconColor,
+      beamColor: parsedBeam.enabled ? parsedBeam.color : prev.beamColor,
       mapIconSize: styleObj.minimapIcon?.size ?? prev.mapIconSize,
       mapIconShape: styleObj.minimapIcon?.shape ?? prev.mapIconShape,
       beamEnabled: styleObj.playEffect !== undefined ? parsedBeam.enabled : prev.beamEnabled,
@@ -615,7 +616,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
 
   const fontPx = Math.max(12, Math.min(26, Math.round(state.fontSize * 0.49)));
 
-  return (
+  return createPortal(
     <div className="csm-overlay" onClick={onClose}>
       <div className="csm-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="csm-header">
@@ -695,7 +696,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
               boxShadow: state.hidden
                 ? 'none'
                 : state.beamEnabled
-                  ? `0 0 24px ${effectiveBeamHex}55, 0 4px 18px rgba(0,0,0,0.85)`
+                  ? `0 0 24px ${beamColorHex}55, 0 4px 18px rgba(0,0,0,0.85)`
                   : '0 4px 16px rgba(0,0,0,0.85)'
             }}
           >
@@ -705,8 +706,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
 
         {/* Settings Matrix (matching screenshot 4) */}
         <div className="csm-grid">
-          {/* HIDDEN row */}
-          <div className="csm-row">
+          {allowHide && <div className="csm-row">
             <div className="csm-row-key">Hidden</div>
             <div className="csm-row-controls">
               <label className="csm-check csm-hidden-box">
@@ -720,7 +720,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
                 </span>
               </label>
             </div>
-          </div>
+          </div>}
 
           {/* HIGHLIGHT row */}
           <div className="csm-row">
@@ -739,7 +739,8 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
                 className="csm-select"
                 style={{ color: mapIconColorHex, fontWeight: 600 }}
                 value={state.mapIconColor}
-                disabled={!state.mapIconEnabled && !state.beamEnabled}
+                aria-label="Цвет значка на мини-карте"
+                disabled={!state.mapIconEnabled}
                 onChange={(e) => patch({ mapIconColor: e.target.value })}
               >
                 {EFFECT_COLORS.map((c) => (
@@ -773,6 +774,11 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
                 ))}
               </select>
 
+            </div>
+          </div>
+          <div className="csm-row">
+            <div className="csm-row-key">Луч</div>
+            <div className="csm-row-controls">
               <label className="csm-check csm-cell">
                 <input
                   type="checkbox"
@@ -781,6 +787,18 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
                 />
                 <span>Beam</span>
               </label>
+              <select
+                className="csm-select"
+                aria-label="Цвет луча"
+                style={{ color: beamColorHex, fontWeight: 600 }}
+                value={state.beamColor}
+                disabled={!state.beamEnabled}
+                onChange={(e) => patch({ beamColor: e.target.value })}
+              >
+                {EFFECT_COLORS.map(c => (
+                  <option key={c} value={c} style={{ color: EFFECT_COLOR_HEX[c], background: '#0f1014' }}>{c}</option>
+                ))}
+              </select>
 
               <label
                 className="csm-check csm-cell"
@@ -1380,6 +1398,7 @@ export const StyleEditorModal: React.FC<StyleEditorModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };

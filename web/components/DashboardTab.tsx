@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Coins, Database, Download, FileCode2, FileJson, RefreshCw, Save, Settings, Sparkles, Upload } from 'lucide-react';
 import { GithubUpdate } from './GithubUpdate';
+import { SpecialStylesPanel } from './SpecialStylesPanel';
 import type { CustomItemStyle, FilterResultSummary, PublicAppConfig, RuleVisibility, SnapshotSummary } from '../types';
 
 interface Props {
@@ -512,6 +513,8 @@ export const DashboardTab: React.FC<Props> = ({
           </div>
         </form>
       </div>
+
+      <SpecialStylesPanel config={config} busy={busy} onSaveConfig={onSaveConfig} />
 
       <div className="card" style={{ marginBottom: 16 }}>
         <h2 style={{ marginBottom: 4 }}>

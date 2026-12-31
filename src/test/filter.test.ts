@@ -132,6 +132,64 @@ test('protects shared unique BaseType by taking maximum price', () => {
   assert.equal(groups[0].isAmbiguous, true);
 });
 
+test('gem settings stay separate across levels, price mode, fallback and pinned tiers', () => {
+  const config = createDefaultConfig();
+  const snap = createMockSnapshot();
+  const gem = snap.items.find(i => i.gemLevel === 20)!;
+  snap.items.push({ ...gem, gemLevel: 17, name: 'Uncut Skill Gem (Level 17)' });
+  config.filter.useTierListMode = true;
+  config.filter.tierListStyles = {
+    special: {
+      gem20: { hidden: false, customStyle: {
+        backgroundColor: [10, 20, 30, 240], textColor: [30, 40, 50, 255],
+        playEffect: 'Blue Temp', minimapIcon: { size: 2, shape: 'Circle', color: 'Pink' }, alertSound: null
+      } },
+      skill: { hidden: true, customStyle: {} },
+      support: { hidden: false, customStyle: { borderColor: [61, 62, 63, 255] } }
+    }
+  };
+  const build = () => buildMarketFilter(config, snap).filterText;
+  const result = build();
+  const blocks = result.split('\n\n').filter(b => b.includes('GemLevel == 20'));
+  assert.equal(blocks.length, 2);
+  for (const block of blocks) {
+    assert.match(block, /SetBackgroundColor 10 20 30 240/);
+    assert.match(block, /PlayEffect Blue Temp\n    MinimapIcon 2 Pink Circle/);
+    assert.doesNotMatch(block, /PlayAlertSound|PlayEffect Red/);
+    assert.equal(block.match(/SetTextColor/g)?.length, 1);
+  }
+  assert.match(result, /Hide\n    BaseType == "Uncut Skill Gem"\n    GemLevel == 17/);
+  assert.match(result, /GemLevel >= 4\n    SetFontSize 41\n    SetTextColor .*\n    SetBorderColor 61 62 63 255/);
+  config.filter.tierListStyles.gemsByTier = true;
+  assert.doesNotMatch(build(), /SetBackgroundColor 10 20 30 240/);
+  config.filter.tierListStyles.gemsByTier = false;
+  const key = 'gem:Uncut Skill Gem|20';
+  config.filter.itemRules = { [key]: {
+    key, name: gem.name, baseType: gem.baseType, kind: 'gem', gemLevel: 20, visibility: 'auto', tierOverride: 'A'
+  } };
+  const pinned = build().split('\n\n').find(b => b.includes('GemLevel == 20'))!;
+  assert.ok(pinned.includes('SetBackgroundColor ' + config.filter.tiers.find(t => t.id === 'A')!.backgroundColor.join(' ')));
+});
+
+test('special gold and low-tier materials use one style, without overriding higher tiers', () => {
+  const config = createDefaultConfig();
+  config.filter.useTierListMode = true;
+  config.filter.groupRules = { gold: { visibility: 'auto', customStyle: { textColor: [9, 8, 7, 255] } } };
+  config.filter.tierListStyles = { special: {
+    goldHuge: { hidden: false, customStyle: { textColor: [6, 5, 4, 255] } },
+    essences: { hidden: false, customStyle: { textColor: [3, 2, 1, 255], playEffect: '' } }
+  } };
+  const snap = createMockSnapshot();
+  snap.items.push({ ...snap.items[0], category: 'essences', name: 'Essence of A', baseType: 'Essence of A',
+    exaltedValue: 0.1, divineValue: 0, chaosValue: 0 });
+  const blocks = buildMarketFilter(config, snap).filterText.split('\n\n');
+  assert.match(blocks.find(b => b.includes('StackSize >= 2000'))!, /SetTextColor 6 5 4 255/);
+  assert.match(blocks.find(b => b.includes('Highlighted Gold Piles'))!, /SetTextColor 9 8 7 255/);
+  const essence = blocks.find(b => b.includes('BaseType == "Essence of A"'))!;
+  assert.match(essence, /SetTextColor 3 2 1 255/);
+  assert.doesNotMatch(essence, /PlayEffect/);
+});
+
 test('generates valid PoE 2 filter syntax including Uncut Gem ItemLevel blocks', () => {
   const config = createDefaultConfig();
   const snap = createMockSnapshot();

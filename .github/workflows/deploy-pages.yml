@@ -35,6 +35,17 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Set daily icon cache key
+        id: icons
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore verified item icons
+        uses: actions/cache@v4
+        with:
+          path: data/cache/pages-icons
+          key: ninja-webp-v1-${{ steps.icons.outputs.date }}
+          restore-keys: ninja-webp-v1-
+
       - name: Fetch market snapshot & catalog
         run: npm run pages:data
 

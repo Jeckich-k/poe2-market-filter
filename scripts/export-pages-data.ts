@@ -3,6 +3,8 @@ import path from 'node:path';
 import { MarketAggregator } from '../src/market/marketAggregator.js';
 import { OfficialItemCatalogClient } from '../src/market/officialItemCatalog.js';
 import { fetchPoe2ScoutLeagues } from '../src/market/poe2ScoutClient.js';
+import { publishNinjaIcons } from '../src/market/pagesIcons.js';
+import type { MarketSnapshot } from '../src/config/types.js';
 
 function safeSlug(league: string): string {
   return league.replace(/[^a-z0-9_-]/gi, '_').toLowerCase();
@@ -68,6 +70,7 @@ async function main(): Promise<void> {
   console.log(`[pages-data] catalog.json: ${hasCatalog ? 'OK' : 'missing'}`);
 
   // 3. Export market snapshots for target leagues
+  const snapshots = new Map<string, MarketSnapshot>();
   const manifestLeagues: Array<{
     name: string;
     file: string;
@@ -80,7 +83,7 @@ async function main(): Promise<void> {
     const fileName = `market-${slug}.json`;
     try {
       const snapshot = await market.getSnapshot(league, { forceRefresh: true, cacheTtlMinutes: 0 });
-      await fs.writeFile(path.join(outDir, fileName), JSON.stringify(snapshot), 'utf8');
+      snapshots.set(fileName, snapshot);
       manifestLeagues.push({
         name: snapshot.league,
         file: fileName,
@@ -92,7 +95,7 @@ async function main(): Promise<void> {
       console.warn(`[pages-data] Failed live snapshot for "${league}":`, err);
       const cached = await market.getCachedSnapshot(league);
       if (cached) {
-        await fs.writeFile(path.join(outDir, fileName), JSON.stringify(cached), 'utf8');
+        snapshots.set(fileName, cached);
         manifestLeagues.push({
           name: cached.league,
           file: fileName,
@@ -111,8 +114,8 @@ async function main(): Promise<void> {
       for (const entry of entries) {
         if (!/^market-.*\.json$/i.test(entry)) continue;
         const raw = await fs.readFile(path.join(dataDir, 'cache', entry), 'utf8');
-        const snap = JSON.parse(raw) as { league: string; updatedAt: string; items: unknown[] };
-        await fs.writeFile(path.join(outDir, entry), raw, 'utf8');
+        const snap = JSON.parse(raw) as MarketSnapshot;
+        snapshots.set(entry, snap);
         manifestLeagues.push({
           name: snap.league,
           file: entry,
@@ -124,6 +127,15 @@ async function main(): Promise<void> {
     } catch {
       // no cache dir
     }
+  }
+
+  await publishNinjaIcons(
+    [...snapshots.values()].flatMap(snapshot => snapshot.items),
+    path.join(dataDir, 'cache', 'pages-icons'),
+    outDir
+  );
+  for (const [file, snapshot] of snapshots) {
+    await fs.writeFile(path.join(outDir, file), JSON.stringify(snapshot), 'utf8');
   }
 
   const finalLeagues = Array.from(

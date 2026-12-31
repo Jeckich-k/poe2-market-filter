@@ -5,6 +5,33 @@ import { compileCatalog, reconcileWithOfficialCatalog } from '../market/official
 import { normalizeScoutItems } from '../market/poe2ScoutClient.js';
 import { normalizeNinjaOverview, parseUncutGemName } from '../market/poeNinjaClient.js';
 import { matchesMarketSearch } from '../market/searchMatcher.js';
+import { publishNinjaIcons } from '../market/pagesIcons.js';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+test('Pages deduplicates and caches local icons, rejecting HTML and unrelated hosts', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'pages-icons-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const url = 'https://assets.poe.ninja/poe2/items/currency/a.webp';
+  const other = 'https://web.poecdn.com/test.png';
+  const webp = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
+  const fetched: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (src: string) => {
+    fetched.push(src);
+    return new Response(src === url ? webp : '<html>Blocked</html>');
+  });
+  const items = [url, url, other, url.replace('a.webp', 'bad.webp')].map(iconUrl => ({ iconUrl }));
+  await publishNinjaIcons(items, join(dir, 'cache'), join(dir, 'data'));
+  assert.match(items[0].iconUrl, /^\.\/data\/icons\/[0-9a-f]+\.webp$/);
+  assert.deepEqual(await readFile(join(dir, items[0].iconUrl)), webp);
+  assert.equal(items[1].iconUrl, items[0].iconUrl);
+  assert.equal(items[2].iconUrl, other);
+  assert.equal(items[3].iconUrl, null);
+  await publishNinjaIcons([{ iconUrl: url }], join(dir, 'cache'), join(dir, 'data'));
+  assert.equal(fetched.filter(x => x === url).length, 1);
+  assert.equal(fetched.includes(other), false);
+});
 
 test('parses Uncut Gem level names accurately', () => {
   assert.deepEqual(parseUncutGemName('Uncut Skill Gem (Level 20)'), {

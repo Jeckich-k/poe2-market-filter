@@ -12,7 +12,8 @@ import type {
   TierId,
   UniqueBaseGroup
 } from '../config/types.js';
-import { createCurrencyHighlightTier, createDefaultGearRules } from '../config/sharedDefaults.js';
+import { specialTier, type SpecialStyles } from '../config/specialStyles.js';
+import { createDefaultGearRules } from '../config/sharedDefaults.js';
 import { validateFilterText } from './filterValidator.js';
 import { ALL_GEAR_BASES_BY_TIER } from './gearBaseTiersData.js';
 import { resolveEffectiveBaseLists } from './goodGearBases.js';
@@ -181,17 +182,16 @@ function buildCurrencyAndConsumableBlocks(
   currencyHighlightMinEx: number,
   tierCounts: Record<TierId, number>,
   emittedRuleKeys: Set<string>,
+  special: SpecialStyles,
   useTierListMode = false
 ): string[] {
   const blocks: string[] = [];
   const byTier = new Map<TierId, string[]>();
   const byHideLevel = new Map<number, Map<TierId, string[]>>();
-  const highlightedCurrencyBases: string[] = [];
-  const highlightedEssenceBases: string[] = [];
-  const highlightedFragmentBases: string[] = [];
-  const highlightedDeliriumLowBases: string[] = [];
-  const highlightedBreachLowBases: string[] = [];
-  const highlightedRuneLowBases: string[] = [];
+  const categories = ['currency', 'essences', 'fragments', 'delirium', 'breach', 'runes', 'lineage_gems'] as const;
+  type Highlight = typeof categories[number];
+  const highlights = new Map<Highlight, string[]>();
+  for (const key of categories) highlights.set(key, []);
   const customStyledBlocks: string[] = [];
   for (const t of TIER_ORDER) byTier.set(t, []);
 
@@ -254,7 +254,14 @@ function buildCurrencyAndConsumableBlocks(
           : effectiveVis === 'show'
             ? 'Show'
             : tier.action;
-    const mergedStyle = (ruleMeetsPrice ? rule?.customStyle : undefined) ?? groupRule?.customStyle;
+    const highlight = categories.find(key => item.category === key);
+    const useSpecial = highlight && effectiveVis !== 'hide' && (
+      highlight === 'lineage_gems' ? Boolean(special.lineage_gems) :
+        (!useTierListMode || special[highlight]) && !['S', 'A', 'B'].includes(tierId) &&
+        (highlight !== 'currency' || effectiveEx >= currencyHighlightMinEx)
+    );
+    const mergedStyle = (ruleMeetsPrice ? rule?.customStyle : undefined) ??
+      (highlight && useSpecial && special[highlight] ? undefined : groupRule?.customStyle);
 
     tierCounts[tierId] += 1;
 
@@ -272,76 +279,8 @@ function buildCurrencyAndConsumableBlocks(
       continue;
     }
 
-    if (
-      !useTierListMode &&
-      item.category === 'currency' &&
-      effectiveVis !== 'hide' &&
-      effectiveEx >= currencyHighlightMinEx &&
-      tierId !== 'S' &&
-      tierId !== 'A' &&
-      tierId !== 'B'
-    ) {
-      highlightedCurrencyBases.push(base);
-      continue;
-    }
-
-    if (
-      !useTierListMode &&
-      item.category === 'essences' &&
-      effectiveVis !== 'hide' &&
-      tierId !== 'S' &&
-      tierId !== 'A' &&
-      tierId !== 'B'
-    ) {
-      highlightedEssenceBases.push(base);
-      continue;
-    }
-
-    if (
-      !useTierListMode &&
-      item.category === 'fragments' &&
-      effectiveVis !== 'hide' &&
-      tierId !== 'S' &&
-      tierId !== 'A' &&
-      tierId !== 'B'
-    ) {
-      highlightedFragmentBases.push(base);
-      continue;
-    }
-
-    if (
-      !useTierListMode &&
-      item.category === 'delirium' &&
-      effectiveVis !== 'hide' &&
-      tierId !== 'S' &&
-      tierId !== 'A' &&
-      tierId !== 'B'
-    ) {
-      highlightedDeliriumLowBases.push(base);
-      continue;
-    }
-
-    if (
-      !useTierListMode &&
-      item.category === 'breach' &&
-      effectiveVis !== 'hide' &&
-      tierId !== 'S' &&
-      tierId !== 'A' &&
-      tierId !== 'B'
-    ) {
-      highlightedBreachLowBases.push(base);
-      continue;
-    }
-
-    if (
-      !useTierListMode &&
-      item.category === 'runes' &&
-      effectiveVis !== 'hide' &&
-      tierId !== 'S' &&
-      tierId !== 'A' &&
-      tierId !== 'B'
-    ) {
-      highlightedRuneLowBases.push(base);
+    if (highlight && useSpecial) {
+      highlights.get(highlight)!.push(base);
       continue;
     }
 
@@ -373,160 +312,14 @@ function buildCurrencyAndConsumableBlocks(
 
   blocks.push(...customStyledBlocks);
 
-  const currencyHighlightTier = createCurrencyHighlightTier();
-  const essenceHighlightTier: TierConfig = {
-    id: 'C',
-    label: 'Essences (< 5 Ex, All Highlighted)',
-    unit: 'exalted',
-    minValue: 0,
-    action: 'Show',
-    fontSize: 36,
-    textColor: [235, 205, 255, 255],
-    borderColor: [175, 95, 255, 255],
-    backgroundColor: [48, 20, 82, 240],
-    playEffect: 'Purple',
-    minimapIcon: { size: 2, color: 'Purple', shape: 'Hexagon' },
-    alertSound: { id: 2, volume: 210 }
-  };
-  const fragmentHighlightTier: TierConfig = {
-    id: 'C',
-    label: 'Fragments (< 5 Ex, All Highlighted)',
-    unit: 'exalted',
-    minValue: 0,
-    action: 'Show',
-    fontSize: 38,
-    textColor: [255, 225, 185, 255],
-    borderColor: [255, 130, 60, 255],
-    backgroundColor: [75, 22, 18, 240],
-    playEffect: 'Orange',
-    minimapIcon: { size: 1, color: 'Orange', shape: 'Diamond' },
-    alertSound: { id: 2, volume: 220 }
-  };
-  const deliriumLowHighlightTier: TierConfig = {
-    id: 'C',
-    label: 'Delirium (< 3 Ex, Silver-Grey)',
-    unit: 'exalted',
-    minValue: 0,
-    action: 'Show',
-    fontSize: 36,
-    textColor: [220, 225, 235, 255],
-    borderColor: [160, 170, 190, 245],
-    backgroundColor: [36, 40, 52, 235],
-    playEffect: 'Grey',
-    minimapIcon: { size: 2, color: 'Grey', shape: 'Circle' },
-    alertSound: { id: 2, volume: 200 }
-  };
-  const breachLowHighlightTier: TierConfig = {
-    id: 'C',
-    label: 'Breach (< 3 Ex, Violet)',
-    unit: 'exalted',
-    minValue: 0,
-    action: 'Show',
-    fontSize: 36,
-    textColor: [245, 195, 255, 255],
-    borderColor: [185, 75, 235, 245],
-    backgroundColor: [58, 18, 76, 235],
-    playEffect: 'Purple',
-    minimapIcon: { size: 2, color: 'Purple', shape: 'Circle' },
-    alertSound: { id: 2, volume: 200 }
-  };
-  const runeLowHighlightTier: TierConfig = {
-    id: 'C',
-    label: 'Runes (< 3 Ex, Blue-Indigo)',
-    unit: 'exalted',
-    minValue: 0,
-    action: 'Show',
-    fontSize: 36,
-    textColor: [195, 225, 255, 255],
-    borderColor: [80, 145, 255, 245],
-    backgroundColor: [18, 38, 82, 235],
-    playEffect: 'Blue',
-    minimapIcon: { size: 2, color: 'Blue', shape: 'Circle' },
-    alertSound: { id: 2, volume: 200 }
-  };
-
   for (const tierId of TIER_ORDER) {
-    if (tierId === 'C' && highlightedCurrencyBases.length > 0) {
-      for (const chunk of chunkArray(highlightedCurrencyBases, MAX_BASETYPES_PER_BLOCK)) {
-        const quoted = chunk.map(escapeQuoted).join(' ');
-        blocks.push(
-          renderBlock(
-            'Show',
-            [`BaseType == ${quoted}`],
-            currencyHighlightTier,
-            `Highlighted Currency (>= ${currencyHighlightMinEx.toFixed(1)} Ex)`
-          )
-        );
-      }
-    }
-
-    if (tierId === 'C' && highlightedEssenceBases.length > 0) {
-      for (const chunk of chunkArray(highlightedEssenceBases, MAX_BASETYPES_PER_BLOCK)) {
-        const quoted = chunk.map(escapeQuoted).join(' ');
-        blocks.push(
-          renderBlock(
-            'Show',
-            [`BaseType == ${quoted}`],
-            essenceHighlightTier,
-            'Highlighted Essences (< 5 Ex, Purple)'
-          )
-        );
-      }
-    }
-
-    if (tierId === 'C' && highlightedFragmentBases.length > 0) {
-      for (const chunk of chunkArray(highlightedFragmentBases, MAX_BASETYPES_PER_BLOCK)) {
-        const quoted = chunk.map(escapeQuoted).join(' ');
-        blocks.push(
-          renderBlock(
-            'Show',
-            [`BaseType == ${quoted}`],
-            fragmentHighlightTier,
-            'Highlighted Fragments (< 5 Ex, Orange Diamond)'
-          )
-        );
-      }
-    }
-
-    if (tierId === 'C' && highlightedDeliriumLowBases.length > 0) {
-      for (const chunk of chunkArray(highlightedDeliriumLowBases, MAX_BASETYPES_PER_BLOCK)) {
-        const quoted = chunk.map(escapeQuoted).join(' ');
-        blocks.push(
-          renderBlock(
-            'Show',
-            [`BaseType == ${quoted}`],
-            deliriumLowHighlightTier,
-            'Highlighted Delirium (< 3 Ex, Silver-Grey)'
-          )
-        );
-      }
-    }
-
-    if (tierId === 'C' && highlightedBreachLowBases.length > 0) {
-      for (const chunk of chunkArray(highlightedBreachLowBases, MAX_BASETYPES_PER_BLOCK)) {
-        const quoted = chunk.map(escapeQuoted).join(' ');
-        blocks.push(
-          renderBlock(
-            'Show',
-            [`BaseType == ${quoted}`],
-            breachLowHighlightTier,
-            'Highlighted Breach (< 3 Ex, Violet)'
-          )
-        );
-      }
-    }
-
-    if (tierId === 'C' && highlightedRuneLowBases.length > 0) {
-      for (const chunk of chunkArray(highlightedRuneLowBases, MAX_BASETYPES_PER_BLOCK)) {
-        const quoted = chunk.map(escapeQuoted).join(' ');
-        blocks.push(
-          renderBlock(
-            'Show',
-            [`BaseType == ${quoted}`],
-            runeLowHighlightTier,
-            'Highlighted Runes (< 3 Ex, Blue-Indigo)'
-          )
-        );
+    if (tierId === 'C') {
+      for (const [key, list] of highlights) {
+        const style = specialTier(key, special);
+        for (const chunk of chunkArray(list, MAX_BASETYPES_PER_BLOCK)) {
+          blocks.push(renderBlock(style.action, [`BaseType == ${chunk.map(escapeQuoted).join(' ')}`],
+            style, `Highlighted ${key}`));
+        }
       }
     }
 
@@ -594,26 +387,14 @@ function buildCurrencyAndConsumableBlocks(
     }
   }
 
-  if (groupRules.essences?.visibility !== 'hide') {
-    blocks.push(
-      renderBlock(
-        'Show',
-        ['BaseType "Essence of "'],
-        applyCustomStyle(essenceHighlightTier, groupRules.essences?.customStyle, 'Show'),
-        'All Essences Fallback (Purple)'
-      )
-    );
-  }
-
-  if (groupRules.fragments?.visibility !== 'hide') {
-    blocks.push(
-      renderBlock(
-        'Show',
-        ['Class == "Map Fragments"'],
-        applyCustomStyle(fragmentHighlightTier, groupRules.fragments?.customStyle, 'Show'),
-        'All Map Fragments Fallback (Highlighted)'
-      )
-    );
+  for (const [key, condition, label] of [
+    ['essences', 'BaseType "Essence of "', 'All Essences Fallback'],
+    ['fragments', 'Class == "Map Fragments"', 'All Map Fragments Fallback']
+  ] as const) {
+    if (groupRules[key]?.visibility === 'hide') continue;
+    const base = specialTier(key, special);
+    const style = special[key] ? base : applyCustomStyle(base, groupRules[key]?.customStyle);
+    blocks.push(renderBlock(style.action, [condition], style, label));
   }
 
   return blocks;
@@ -623,191 +404,57 @@ function buildUncutGemBlocks(
   items: MarketItem[],
   tierMap: Map<TierId, TierConfig>,
   snapshot: MarketSnapshot,
-  minUncutGemLevel: number,
   itemRules: Record<string, ItemOverrideRule>,
   groupRules: Partial<Record<FilterGroupKey, GroupRule>>,
-  autoLevelScaling: boolean,
-  levelStages: LevelStageRule[],
+  special: SpecialStyles,
+  byPrice: boolean,
   tierCounts: Record<TierId, number>,
   emittedRuleKeys: Set<string>
 ): string[] {
   const blocks: string[] = [];
-  const groupRule = groupRules.uncut_gems;
-  const tiersList = Array.from(tierMap.values());
-  const hideTier = tierMap.get('HIDE');
+  const group = groupRules.uncut_gems;
+  const tiers = Array.from(tierMap.values());
+  type GemKey = 'gem20' | 'skill' | 'support' | 'gem';
+  function gemStyle(key: GemKey): TierConfig {
+    if (byPrice) return tierMap.get('C')!;
+    const base = specialTier(key, special);
+    if (special[key] || !group?.customStyle) return base;
+    return applyCustomStyle(base, group.customStyle);
+  }
 
-  const uncutItems = items
-    .filter((i) => i.verifiedInGame !== false && i.category === 'uncut_gems' && typeof i.gemLevel === 'number')
-    .sort((a, b) => (b.gemLevel ?? 0) - (a.gemLevel ?? 0));
-
-  const uncutDefaultHighlightTier: TierConfig = {
-    id: 'C',
-    label: 'Uncut Gems (All Levels Highlighted)',
-    unit: 'exalted',
-    minValue: 0,
-    action: 'Show',
-    fontSize: 38,
-    textColor: [200, 250, 255, 255],
-    borderColor: [56, 210, 255, 255],
-    backgroundColor: [14, 65, 96, 240],
-    playEffect: 'Cyan',
-    minimapIcon: { size: 1, color: 'Cyan', shape: 'Triangle' },
-    alertSound: { id: 2, volume: 220 }
-  };
-  const uncutHighHighlightTier: TierConfig = {
-    id: 'B',
-    label: 'Uncut Skill 15+ / Support 4+ (Brighter)',
-    unit: 'exalted',
-    minValue: 5,
-    action: 'Show',
-    fontSize: 41,
-    textColor: [255, 255, 255, 255],
-    borderColor: [255, 225, 40, 255],
-    backgroundColor: [20, 125, 185, 252],
-    playEffect: 'Yellow',
-    minimapIcon: { size: 0, color: 'Yellow', shape: 'Triangle' },
-    alertSound: { id: 2, volume: 250 }
-  };
-
-  const uncutDivineLv20Tier: TierConfig = {
-    id: 'S',
-    label: 'Uncut Gems Level 20 (Divine Sound & Red)',
-    unit: 'exalted',
-    minValue: 40,
-    action: 'Show',
-    fontSize: 45,
-    textColor: [255, 0, 0, 255],
-    borderColor: [255, 0, 0, 255],
-    backgroundColor: [255, 255, 255, 255],
-    playEffect: 'Red',
-    minimapIcon: { size: 0, color: 'Red', shape: 'Star' },
-    alertSound: { id: 6, volume: 300 }
-  };
-
-  for (const gem of uncutItems) {
-    const lvl = gem.gemLevel!;
+  // Specific rules come first. A pinned tier wins outright, even for level 20.
+  for (const gem of items) {
+    if (gem.verifiedInGame === false || gem.category !== 'uncut_gems' || typeof gem.gemLevel !== 'number') continue;
+    const lvl = gem.gemLevel;
     const key = itemRuleKey(gem);
+    if (emittedRuleKeys.has(key)) continue;
+    emittedRuleKeys.add(key);
     const rule = itemRules[key];
-    if (rule) emittedRuleKeys.add(key);
-
-    const effectiveVis = rule && rule.visibility !== 'auto'
-      ? rule.visibility
-      : groupRule?.visibility ?? 'auto';
-
-    const effectiveEx = getEffectiveExaltedValue(gem, snapshot.rates);
-    let tierId = rule?.tierOverride ?? resolveTier(effectiveEx, tiersList, snapshot.rates);
-    if (effectiveVis === 'hide') tierId = 'HIDE';
-    else if (!rule?.tierOverride) {
-      if (lvl === 20) tierId = 'S';
-      else if (tierId === 'S' || tierId === 'A') tierId = 'B';
-      else if (tierId === 'HIDE' || tierId === 'D' || tierId === 'C') tierId = 'C';
-    }
-
-    const rawBaseTier = tierMap.get(tierId);
-    if (!rawBaseTier) continue;
-    tierCounts[tierId] += 1;
-
-    if (effectiveVis === 'hide') {
-      const hiddenStyled = applyCustomStyle(rawBaseTier, rule?.customStyle ?? groupRule?.customStyle, 'Hide');
-      blocks.push(
-        renderBlock(
-          'Hide',
-          [`BaseType == ${escapeQuoted(gem.baseType)}`, `GemLevel == ${lvl}`],
-          hiddenStyled,
-          `${gem.name} (Hidden by rule)`
-        )
-      );
-      continue;
-    }
-
-    const isBrightSkillOrSupport =
-      (gem.baseType === 'Uncut Skill Gem' && lvl >= 15) ||
-      (gem.baseType === 'Uncut Support Gem' && lvl >= 4);
-
-    const baseTier =
-      lvl === 20
-        ? uncutDivineLv20Tier
-        : isBrightSkillOrSupport
-          ? uncutHighHighlightTier
-          : tierId === 'B'
-            ? rawBaseTier
-            : uncutDefaultHighlightTier;
-    const styled = applyCustomStyle(
-      baseTier,
-      rule?.customStyle ?? (lvl !== 20 ? groupRule?.customStyle : undefined),
-      'Show'
-    );
-
-    blocks.push(
-      renderBlock(
-        'Show',
-        [`BaseType == ${escapeQuoted(gem.baseType)}`, `GemLevel == ${lvl}`],
-        styled,
-        `${gem.name} (~${effectiveEx.toFixed(1)} Ex / ~${gem.chaosValue.toFixed(2)} Chaos)`
-      )
-    );
+    const visibility = rule && rule.visibility !== 'auto' ? rule.visibility : group?.visibility;
+    const ex = getEffectiveExaltedValue(gem, snapshot.rates);
+    const gemKey = lvl === 20 ? 'gem20'
+      : gem.baseType === 'Uncut Skill Gem' && lvl >= 15 ? 'skill'
+      : gem.baseType === 'Uncut Support Gem' && lvl >= 4 ? 'support' : 'gem';
+    const tierId = rule?.tierOverride ?? (byPrice ? resolveTier(ex, tiers, snapshot.rates) : undefined);
+    const base = (tierId && tierMap.get(tierId)) || gemStyle(gemKey);
+    const action = visibility === 'hide' ? 'Hide' : visibility === 'show' ? 'Show' : base.action;
+    const style = rule?.customStyle ? applyCustomStyle(base, rule.customStyle, action) : base;
+    tierCounts[action === 'Hide' ? 'HIDE' : style.id] += 1;
+    blocks.push(renderBlock(action, [`BaseType == ${escapeQuoted(gem.baseType)}`, `GemLevel == ${lvl}`],
+      style, `${gem.name} (~${ex.toFixed(1)} Ex / ~${gem.chaosValue.toFixed(2)} Chaos)`));
   }
 
-  if (hideTier && groupRule?.visibility === 'hide') {
-    blocks.push(
-      renderBlock(
-        'Hide',
-        ['Class == "Skill Gems" "Support Gems"'],
-        hideTier,
-        'Uncut Gems hidden by category rule'
-      )
-    );
-  } else {
-    blocks.push(
-      renderBlock(
-        'Show',
-        ['BaseType "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"', 'GemLevel == 20'],
-        uncutDivineLv20Tier,
-        'All Uncut Gems Level 20 (Red + Divine Sound)'
-      )
-    );
-    blocks.push(
-      renderBlock(
-        'Show',
-        ['BaseType "Uncut Skill Gem"', 'GemLevel >= 15'],
-        applyCustomStyle(uncutHighHighlightTier, groupRule?.customStyle, 'Show'),
-        'Uncut Skill Gems Level 15+ (Brighter Fallback)'
-      )
-    );
-    blocks.push(
-      renderBlock(
-        'Show',
-        ['BaseType "Uncut Support Gem"', 'GemLevel >= 4'],
-        applyCustomStyle(uncutHighHighlightTier, groupRule?.customStyle, 'Show'),
-        'Uncut Support Gems Level 4+ (Brighter Fallback)'
-      )
-    );
-    blocks.push(
-      renderBlock(
-        'Show',
-        ['BaseType == "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"'],
-        applyCustomStyle(uncutDefaultHighlightTier, groupRule?.customStyle, 'Show'),
-        'All Uncut Skill / Support / Spirit Gems (Exact BaseType Highlighted)'
-      )
-    );
-    blocks.push(
-      renderBlock(
-        'Show',
-        ['BaseType "Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"'],
-        applyCustomStyle(uncutDefaultHighlightTier, groupRule?.customStyle, 'Show'),
-        'All Uncut Skill / Support / Spirit Gems (Substring Fallback Highlighted)'
-      )
-    );
-    blocks.push(
-      renderBlock(
-        'Show',
-        ['Class == "Skill Gems" "Support Gems"'],
-        applyCustomStyle(uncutDefaultHighlightTier, groupRule?.customStyle, 'Show'),
-        'All Skill / Support / Spirit Gems (Class Fallback Highlighted)'
-      )
-    );
-  }
-
+  const all = '"Uncut Skill Gem" "Uncut Support Gem" "Uncut Spirit Gem"';
+  const fallback = (key: GemKey, conditions: string[], label: string) => {
+    const style = gemStyle(key);
+    blocks.push(renderBlock(group?.visibility === 'hide' ? 'Hide' : style.action, conditions, style, label));
+  };
+  fallback('gem20', [`BaseType ${all}`, 'GemLevel == 20'], 'All Uncut Gems Level 20');
+  fallback('skill', ['BaseType "Uncut Skill Gem"', 'GemLevel >= 15'], 'Uncut Skill Gems Level 15+');
+  fallback('support', ['BaseType "Uncut Support Gem"', 'GemLevel >= 4'], 'Uncut Support Gems Level 4+');
+  fallback('gem', [`BaseType == ${all}`], 'All Uncut Skill / Support / Spirit Gems (Exact BaseType)');
+  fallback('gem', [`BaseType ${all}`], 'All Uncut Skill / Support / Spirit Gems (Substring Fallback)');
+  fallback('gem', ['Class == "Skill Gems" "Support Gems"'], 'Skill / Support / Spirit Gems (Class Fallback)');
   return blocks;
 }
 
@@ -915,6 +562,7 @@ function buildUniqueBlocks(
   hideUniquesBelowHighlight = false,
   itemRules: Record<string, ItemOverrideRule> = {},
   classicTheme = false,
+  special: SpecialStyles,
   preserveUniqueTierIds: Set<TierId> = new Set()
 ): string[] {
   const resolveUniqueTierStyle = (raw: TierConfig): TierConfig =>
@@ -1001,27 +649,8 @@ function buildUniqueBlocks(
 
   for (const tierId of TIER_ORDER) {
     if (tierId === 'A' && !hideUniquesBelowHighlight && uniquesGroupRule?.visibility !== 'hide') {
-      blocks.push(
-        renderBlock(
-          'Show',
-          ['Rarity == Unique', 'Class == "Tablet"'],
-          {
-            id: 'A',
-            label: 'Unique Tablets (Red Glow)',
-            unit: 'exalted',
-            minValue: 20,
-            action: 'Show',
-            fontSize: 43,
-            textColor: [255, 255, 255, 255],
-            borderColor: [255, 45, 45, 255],
-            backgroundColor: [210, 15, 15, 252],
-            playEffect: 'Red',
-            minimapIcon: { size: 0, color: 'Red', shape: 'Diamond' },
-            alertSound: { id: 1, volume: 280 }
-          },
-          'Unique Tablets (Always Highlighted with Red Glow)'
-        )
-      );
+      const tablet = specialTier('tablet', special);
+      blocks.push(renderBlock(tablet.action, ['Rarity == Unique', 'Class == "Tablet"'], tablet, 'Unique Tablets'));
     }
 
     const rawTier = tierMap.get(tierId);
@@ -1175,6 +804,7 @@ function buildMappingAndGearBlocks(
   const tierHide = tierMap.get('HIDE')!;
   const f = config.filter;
   const gr = f.groupRules ?? {};
+  const special = f.tierListStyles?.special ?? {};
   const g: typeof createDefaultGearRules extends () => infer R ? R : never = {
     ...createDefaultGearRules(),
     ...(f.gearRules ?? {})
@@ -1389,34 +1019,8 @@ function buildMappingAndGearBlocks(
   // Gold (highlighted WHITE from minGoldStack, default 200 coins)
   const goldRule = gr.gold;
   const goldHighlightMin = Math.max(1, Math.round(f.minGoldStack || 200));
-  const goldHugeTier: TierConfig = {
-    id: 'B',
-    label: 'Huge Gold Piles (2000+)',
-    unit: 'exalted',
-    minValue: 0,
-    action: 'Show',
-    fontSize: 40,
-    textColor: [255, 255, 255, 255],
-    borderColor: [255, 255, 255, 255],
-    backgroundColor: [52, 54, 62, 242],
-    playEffect: 'White',
-    minimapIcon: { size: 1, color: 'White', shape: 'Circle' },
-    alertSound: undefined
-  };
-  const goldHighlightTier: TierConfig = {
-    id: 'C',
-    label: `Gold (>= ${goldHighlightMin})`,
-    unit: 'exalted',
-    minValue: 0,
-    action: 'Show',
-    fontSize: 36,
-    textColor: [255, 255, 255, 255],
-    borderColor: [240, 244, 250, 255],
-    backgroundColor: [36, 38, 44, 232],
-    playEffect: 'White',
-    minimapIcon: { size: 2, color: 'White', shape: 'Circle' },
-    alertSound: undefined
-  };
+  const goldHugeTier = specialTier('goldHuge', special);
+  const goldHighlightTier = specialTier('gold', special);
   if (goldRule?.visibility === 'hide') {
     blocks.push(
       renderBlock('Hide', ['BaseType == "Gold"'], tierHide, 'All Gold (Hidden by rule)')
@@ -1424,36 +1028,25 @@ function buildMappingAndGearBlocks(
   } else {
     blocks.push(
       renderBlock(
-        'Show',
+        goldHugeTier.action,
         ['BaseType == "Gold"', 'StackSize >= 2000'],
-        { ...styleFor('gold', goldHugeTier, 'Show'), alertSound: undefined },
+        special.goldHuge ? goldHugeTier : { ...styleFor('gold', goldHugeTier, 'Show'), alertSound: undefined },
         'Huge Gold Piles (2000+)'
       )
     );
     blocks.push(
       renderBlock(
-        'Show',
+        goldHighlightTier.action,
         ['BaseType == "Gold"', `StackSize >= ${goldHighlightMin}`],
-        { ...styleFor('gold', goldHighlightTier, 'Show'), alertSound: undefined },
+        special.gold ? goldHighlightTier : { ...styleFor('gold', goldHighlightTier, 'Show'), alertSound: undefined },
         `Highlighted Gold Piles (${goldHighlightMin}+)`
       )
     );
-    const smallGoldStyle: TierConfig = {
-      ...tierD,
-      action: 'Show',
-      fontSize: 24,
-      textColor: [185, 175, 145, 220],
-      borderColor: [95, 85, 55, 160],
-      backgroundColor: [18, 16, 10, 175],
-      playEffect: undefined,
-      minimapIcon: undefined,
-      alertSound: undefined,
-      disableDropSound: true
-    };
+    const smallGoldStyle = specialTier('goldSmall', special);
     if (goldRule?.visibility === 'show') {
       blocks.push(
         renderBlock(
-          'Show',
+          smallGoldStyle.action,
           ['BaseType == "Gold"'],
           smallGoldStyle,
           'Small Gold Piles (Shown quietly by rule)'
@@ -1483,7 +1076,7 @@ function buildMappingAndGearBlocks(
       } else {
         blocks.push(
           renderBlock(
-            'Show',
+            smallGoldStyle.action,
             ['BaseType == "Gold"'],
             smallGoldStyle,
             'Small Gold Piles (no highlight)'
@@ -1502,36 +1095,9 @@ function buildMappingAndGearBlocks(
     }
   }
 
-  const yellowGearTierHigh: TierConfig = {
-    ...tierB,
-    fontSize: 42,
-    textColor: [255, 250, 150, 255],
-    borderColor: [255, 235, 0, 255],
-    backgroundColor: [130, 96, 8, 250],
-    playEffect: 'Yellow',
-    minimapIcon: { size: 0, color: 'Yellow', shape: 'Star' },
-    alertSound: { id: 1, volume: 260 }
-  };
-  const yellowGearTierMid: TierConfig = {
-    ...tierB,
-    fontSize: 40,
-    textColor: [255, 245, 130, 255],
-    borderColor: [255, 225, 0, 255],
-    backgroundColor: [110, 82, 8, 245],
-    playEffect: 'Yellow',
-    minimapIcon: { size: 1, color: 'Yellow', shape: 'Diamond' },
-    alertSound: { id: 2, volume: 230 }
-  };
-  const yellowGearTierBase: TierConfig = {
-    ...tierC,
-    fontSize: 38,
-    textColor: [255, 245, 120, 255],
-    borderColor: [255, 220, 0, 255],
-    backgroundColor: [95, 72, 8, 242],
-    playEffect: 'Yellow',
-    minimapIcon: { size: 1, color: 'Yellow', shape: 'Square' },
-    alertSound: { id: 2, volume: 200 }
-  };
+  const yellowGearTierHigh = specialTier('gearHigh', special);
+  const yellowGearTierMid = specialTier('gearMid', special);
+  const yellowGearTierBase = specialTier('gearBase', special);
 
   const showLifeFlasks = g.showLifeFlasks ?? Boolean(g.showFlasks);
   const showManaFlasks = g.showManaFlasks ?? Boolean(g.showFlasks);
@@ -1634,34 +1200,9 @@ function buildMappingAndGearBlocks(
     borderColor: [70, 70, 70, 120],
     backgroundColor: [12, 12, 14, 150]
   };
-  const slotNormalStyle: TierConfig = {
-    ...tierC,
-    fontSize: 36,
-    textColor: [240, 240, 240, 255],
-    borderColor: [180, 180, 180, 220],
-    backgroundColor: [10, 10, 12, 240],
-    alertSound: { id: 2, volume: 0 }
-  };
-  const slotMagicStyle: TierConfig = {
-    ...tierC,
-    fontSize: 37,
-    textColor: [136, 175, 255, 255],
-    borderColor: [59, 130, 246, 245],
-    backgroundColor: [16, 40, 96, 242],
-    playEffect: 'Blue Temp',
-    minimapIcon: { size: 2, color: 'Blue', shape: 'Circle' },
-    alertSound: { id: 2, volume: 180 }
-  };
-  const slotRareStyle: TierConfig = {
-    ...tierC,
-    fontSize: 40,
-    textColor: [255, 240, 100, 255],
-    borderColor: [235, 200, 35, 245],
-    backgroundColor: [78, 68, 12, 245],
-    playEffect: 'Yellow',
-    minimapIcon: { size: 1, color: 'Yellow', shape: 'Diamond' },
-    alertSound: { id: 2, volume: 260 }
-  };
+  const slotNormalStyle = specialTier('normal', special);
+  const slotMagicStyle = specialTier('magic', special);
+  const slotRareStyle = specialTier('rare', special);
 
   for (const [rawKey, rule] of Object.entries(slotRules)) {
     if (!rule) continue;
@@ -1871,7 +1412,7 @@ function buildMappingAndGearBlocks(
         for (const chunk of chunkArray(basePool, MAX_BASETYPES_PER_BLOCK)) {
           blocks.push(
             renderBlock(
-              'Show',
+              style.action,
               [...rarityCond, classCond, `ItemLevel >= ${minIlvl}`, `BaseType == ${chunk.map(escapeQuoted).join(' ')}`],
               style,
               `Slot Rule: Show ${meta.label} (${label}, Good bases, ilvl >= ${minIlvl})`
@@ -1881,7 +1422,7 @@ function buildMappingAndGearBlocks(
       } else {
         blocks.push(
           renderBlock(
-            'Show',
+            style.action,
             [...rarityCond, classCond, `ItemLevel >= ${minIlvl}`],
             style,
             `Slot Rule: Show ${meta.label} (${label}, ilvl >= ${minIlvl})`
@@ -1920,26 +1461,13 @@ function buildMappingAndGearBlocks(
 
   // Good-Base Magic & Rare Rings (Dark Blue)
   if (craftRule?.visibility !== 'hide' && g.showMagicRareRings && baseLists.rings.length > 0) {
-    const darkBlueRingStyle: TierConfig = {
-      id: 'C',
-      label: 'Good-Base Rings (Dark Blue)',
-      unit: 'exalted',
-      minValue: 1,
-      action: 'Show',
-      fontSize: 40,
-      textColor: [170, 210, 255, 255],
-      borderColor: [55, 130, 255, 255],
-      backgroundColor: [10, 28, 95, 245],
-      playEffect: 'Blue',
-      minimapIcon: { size: 1, color: 'Blue', shape: 'Diamond' },
-      alertSound: { id: 2, volume: 220 }
-    };
+    const darkBlueRingStyle = specialTier('rings', special);
     for (const chunk of chunkArray(baseLists.rings, MAX_BASETYPES_PER_BLOCK)) {
       blocks.push(
         renderBlock(
-          'Show',
+          darkBlueRingStyle.action,
           ['Rarity >= Magic', 'Rarity <= Rare', `ItemLevel >= ${minRingIlvl}`, `BaseType == ${chunk.map(escapeQuoted).join(' ')}`],
-          styleFor('crafting_bases', darkBlueRingStyle, 'Show'),
+          special.rings ? darkBlueRingStyle : styleFor('crafting_bases', darkBlueRingStyle, 'Show'),
           `Good-Base Rings (Magic & Rare, ilvl >= ${minRingIlvl}, Dark Blue)`
         )
       );
@@ -2692,17 +2220,17 @@ export function buildMarketFilter(
     currencyMinEx,
     tierCounts,
     emittedRuleKeys,
+    tlStyles.gemsByTier ? { ...tlStyles.special, lineage_gems: undefined } : tlStyles.special ?? {},
     useTierListMode
   );
   const uncutGemBlocks = buildUncutGemBlocks(
     snapshot.items,
     tierMap,
     snapshot,
-    config.filter.minUncutGemLevel,
     itemRules,
     groupRules,
-    autoLevelScaling,
-    levelStages,
+    tlStyles.special ?? {},
+    Boolean(tlStyles.gemsByTier),
     tierCounts,
     emittedRuleKeys
   );
@@ -2717,6 +2245,7 @@ export function buildMarketFilter(
     Boolean(config.filter.hideUniquesBelowHighlight),
     itemRules,
     Boolean(config.filter.classicHighlightTheme),
+    tlStyles.special ?? {},
     preserveUniqueTierIds
   );
   const manualExtraBlocks = buildManualExtraRulesBlocks(itemRules, emittedRuleKeys, tierMap);
@@ -3116,10 +2645,7 @@ export function buildMarketFilter(
           minimapIcon: gt.minimapIcon ?? undefined,
           alertSound: gt.alertSound ?? undefined
         };
-        const magicTierStyle: TierConfig = {
-          ...rareTierStyle,
-          textColor: [136, 170, 255, 255]
-        };
+        const magicTierStyle = rareTierStyle;
         const rareConds = [
           'Rarity == Rare',
           `UnidentifiedItemTier >= ${gt.minUnidentifiedTier}`,
@@ -3247,7 +2773,8 @@ export function buildMarketFilter(
       bases: string[],
       styled: TierConfig,
       levelConds: string[],
-      labelPrefix: string
+      labelPrefix: string,
+      selected?: CustomItemStyle
     ) => {
       if (bases.length === 0) return;
       if (styled.action === 'Hide') {
@@ -3285,10 +2812,10 @@ export function buildMarketFilter(
           if (allowIlvl80Split) {
             const ilvl80Style: TierConfig = {
               ...styled,
-              fontSize: Math.min(45, Math.max(38, styled.fontSize + 2)),
-              textColor: rarityText,
-              borderColor: [255, 215, 75, 255],
-              minimapIcon:
+              fontSize: selected?.fontSize ?? Math.min(45, Math.max(38, styled.fontSize + 2)),
+              textColor: selected?.textColor ?? rarityText,
+              borderColor: selected?.borderColor ?? [255, 215, 75, 255],
+              minimapIcon: selected?.minimapIcon === null ? undefined :
                 styled.minimapIcon ?? {
                   size: 1,
                   color: rarity === 'Magic' ? 'Blue' : rarity === 'Rare' ? 'Yellow' : 'White',
@@ -3308,11 +2835,11 @@ export function buildMarketFilter(
           if (minIlvl < 80) {
             const normalIlvlStyle: TierConfig = {
               ...styled,
-              fontSize: Math.min(42, styled.fontSize),
-              textColor: rarityText,
-              borderColor: rarityBorder,
-              playEffect: undefined,
-              minimapIcon: undefined
+              fontSize: selected?.fontSize ?? Math.min(42, styled.fontSize),
+              textColor: selected?.textColor ?? rarityText,
+              borderColor: selected?.borderColor ?? rarityBorder,
+              playEffect: selected?.playEffect || undefined,
+              minimapIcon: selected?.minimapIcon ?? undefined
             };
             tierListBaseBlocks.push(
               renderBlock(
@@ -3368,7 +2895,7 @@ export function buildMarketFilter(
       }
 
       const levelNote = levelConds.length > 0 ? ` (${levelConds.join(', ')})` : '';
-      emitRarityAndIlvlBaseBlocks(bases, styled, levelConds, `Tier List: Gear Bases [${gt.label}]${levelNote}`);
+      emitRarityAndIlvlBaseBlocks(bases, styled, levelConds, `Tier List: Gear Bases [${gt.label}]${levelNote}`, entry.customStyle);
 
       if (levelConds.length > 0) {
         const belowMode = entry.belowLevelMode ?? 'small_gray';
@@ -3502,7 +3029,8 @@ export function buildMarketFilter(
         jg.bases,
         styled,
         conds,
-        `Tier List: Jewellery Bases [${jg.label}${minIlvl > 0 ? `, ilvl ${minIlvl}+` : ''}]`
+        `Tier List: Jewellery Bases [${jg.label}${minIlvl > 0 ? `, ilvl ${minIlvl}+` : ''}]`,
+        entry?.customStyle
       );
 
       if (minIlvl > 0 && !isHidden) {

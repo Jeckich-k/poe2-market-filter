@@ -1797,6 +1797,7 @@ input[type='color'] {
  * Change Style Modal (Screenshot 4)
  * ===================================================================== */
 .csm-overlay {
+  overflow: auto;
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.76);
@@ -1809,6 +1810,7 @@ input[type='color'] {
 }
 
 .csm-modal {
+  margin: auto;
   width: 100%;
   max-width: 820px;
   background: #0c0c0e;
@@ -1892,7 +1894,7 @@ input[type='color'] {
 .csm-preview-beam {
   position: absolute;
   top: 0;
-  bottom: 42%;
+  bottom: calc(50% + 17px);
   left: 50%;
   width: 4px;
   transform: translateX(-50%);
@@ -1902,8 +1904,6 @@ input[type='color'] {
 
 .csm-preview-beam.is-temp {
   opacity: 0.65;
-  height: 44%;
-  bottom: auto;
   top: 16%;
 }
 
@@ -1912,8 +1912,8 @@ input[type='color'] {
   width: 240px;
   height: 92px;
   left: 50%;
-  top: 50%;
-  transform: translate(-50%, -44%);
+  bottom: calc(50% + 17px);
+  transform: translateX(-50%);
   pointer-events: none;
   filter: blur(8px);
   opacity: 0.85;
@@ -1958,6 +1958,7 @@ input[type='color'] {
 }
 
 .csm-preview-label {
+  background-clip: padding-box;
   position: relative;
   z-index: 2;
   padding: 4px 14px;

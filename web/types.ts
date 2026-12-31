@@ -294,6 +294,8 @@ export interface UnknownItemsFallbackConfig {
 }
 
 export interface TierListStylesConfig {
+  special?: import('../src/config/specialStyles').SpecialStyles;
+  gemsByTier?: boolean;
   uniques?: Partial<Record<'excellent' | 'good' | 'class_specific' | 'potential' | 'restricted' | 'other', TierListStyleEntry>>;
   chanceBases?: Partial<Record<'favourite' | 'potential' | 'potential_class' | 'other', TierListStyleEntry>>;
   gearBases?: Partial<Record<'master' | 'elite' | 'expert' | 'advanced' | 'basic', TierListStyleEntry>>;

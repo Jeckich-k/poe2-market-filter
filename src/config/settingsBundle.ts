@@ -511,7 +511,11 @@ export function applySettingsImport(
         ? deepClone(incoming.tierListStyles)
         : {
             ...(current.filter.tierListStyles ?? {}),
-            ...deepClone(incoming.tierListStyles)
+            ...deepClone(incoming.tierListStyles),
+            special: {
+              ...current.filter.tierListStyles?.special,
+              ...deepClone(incoming.tierListStyles.special ?? {})
+            }
           }
       : current.filter.tierListStyles,
     groupRules: isReplace

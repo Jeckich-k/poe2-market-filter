@@ -10,6 +10,21 @@ import {
   parseSettingsBundle
 } from '../config/settingsBundle.js';
 
+test('special styles survive export, replacement and merging independent rules', () => {
+  const source = createDefaultConfig();
+  source.filter.tierListStyles = { gemsByTier: false, special: {
+    gem20: { hidden: false, customStyle: { textColor: [1, 2, 3, 255], alertSound: null } }
+  } };
+  const dest = createDefaultConfig();
+  dest.filter.tierListStyles = { special: { runes: { hidden: true, customStyle: {} } } };
+  const { bundle } = parseSettingsBundle(buildExportBundle(source));
+  const merged = applySettingsImport(dest, bundle, { mode: 'merge', applyLeague: false });
+  assert.equal(merged.filter?.tierListStyles?.special?.runes?.hidden, true);
+  assert.equal(merged.filter?.tierListStyles?.special?.gem20?.customStyle.alertSound, null);
+  const replaced = applySettingsImport(dest, bundle, { mode: 'replace', applyLeague: false });
+  assert.deepEqual(replaced.filter?.tierListStyles, source.filter.tierListStyles);
+});
+
 test('buildExportBundle omits secrets and machine-specific paths', () => {
   const config = createDefaultConfig();
   config.poeSessId = 'super-secret-session-cookie';
