@@ -1,9 +1,10 @@
 import crypto from 'node:crypto';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { ConfigManager } from '../config/configManager.js';
-import { createClassicHighlightTiers, createDefaultGearTiers, createDefaultLevelStages, createDefaultTiers, createNeverSinkGroupRules, strictnessDefaults } from '../config/defaults.js';
+import { createClassicHighlightTiers, createDefaultGearTiers, createDefaultLevelStages, createDefaultTiers, createNeverSinkGroupRules, getPoe2DefaultFilterDirInfo, strictnessDefaults } from '../config/defaults.js';
 import {
   applySettingsImport,
   buildExportBundle,
@@ -345,12 +346,21 @@ export class Poe2FilterAppServer {
       }
 
       if (req.method === 'GET' && pathname === '/api/state') {
+        const cfg = this.configManager.get();
+        const defaultInfo = getPoe2DefaultFilterDirInfo();
+        const configuredDir = cfg.filter.outputDirectory ? path.resolve(cfg.filter.outputDirectory) : '';
         return sendJson(res, 200, {
           config: this.configManager.getPublicConfig(),
           watcherRunning: this.watcher.isRunning(),
           syncInProgress: this.inFlightSync !== null,
           nextAutoSyncAt: this.nextAutoSyncAt,
           lastAutoSyncError: this.lastAutoSyncError,
+          filterDirectoryInfo: {
+            defaultDir: defaultInfo.defaultDir,
+            defaultDirExists: defaultInfo.exists,
+            outputDirectory: configuredDir,
+            outputDirectoryExists: configuredDir ? fsSync.existsSync(configuredDir) : false
+          },
           snapshotSummary: this.snapshot
             ? {
                 league: this.snapshot.league,

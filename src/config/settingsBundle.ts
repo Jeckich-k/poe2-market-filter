@@ -14,6 +14,7 @@ import type {
   GearRulesSettings,
   GearTierConfig,
   GroupRule,
+  HiddenItemsStyleConfig,
   ItemOverrideRule,
   LevelStageRule,
   PriceUnit,
@@ -370,6 +371,13 @@ export function parseSettingsBundle(raw: unknown): {
     filter.baseLists = sanitizeBaseLists(rawFilter.baseLists);
   }
 
+  if (rawFilter.hiddenItemsStyle !== undefined) {
+    if (!isPlainObject(rawFilter.hiddenItemsStyle)) {
+      throw new Error('Поле "filter.hiddenItemsStyle" должно быть объектом.');
+    }
+    filter.hiddenItemsStyle = deepClone(rawFilter.hiddenItemsStyle) as unknown as HiddenItemsStyleConfig;
+  }
+
   if (Object.keys(filter).length === 0) {
     throw new Error('В файле не найдено ни одной настройки фильтра.');
   }
@@ -533,6 +541,11 @@ export function applySettingsImport(
     baseLists: isReplace
       ? deepClone(incoming.baseLists ?? {})
       : mergeBaseLists(current.filter.baseLists, incoming.baseLists),
+    hiddenItemsStyle: incoming.hiddenItemsStyle
+      ? deepClone(incoming.hiddenItemsStyle)
+      : isReplace
+        ? undefined
+        : current.filter.hiddenItemsStyle,
     stylePresets: isReplace
       ? Array.isArray(incoming.stylePresets)
         ? deepClone(incoming.stylePresets)

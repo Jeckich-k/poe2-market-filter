@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Coins, Database, Download, FileCode2, FileJson, RefreshCw, Save, Settings, Sparkles, Upload } from 'lucide-react';
+import { Coins, Database, Download, EyeOff, FileCode2, FileJson, RefreshCw, Save, Settings, Sparkles, Upload } from 'lucide-react';
 import { GithubUpdate } from './GithubUpdate';
 import { SpecialStylesPanel } from './SpecialStylesPanel';
-import type { CustomItemStyle, FilterResultSummary, PublicAppConfig, RuleVisibility, SnapshotSummary } from '../types';
+import type { CustomItemStyle, FilterResultSummary, HiddenItemsStyleConfig, PublicAppConfig, RuleVisibility, SnapshotSummary } from '../types';
 
 interface Props {
   config: PublicAppConfig;
@@ -28,6 +28,72 @@ const TIER_BAR_COLORS: Record<string, string> = {
   C: '#38bdf8',
   D: '#64748b',
   HIDE: '#1e293b'
+};
+
+const GOLD_PRESET_STYLES: Record<'gold' | 'white' | 'subtle', CustomItemStyle> = {
+  gold: {
+    fontSize: 36,
+    textColor: [255, 225, 110, 255],
+    borderColor: [220, 175, 45, 240],
+    backgroundColor: [38, 30, 8, 232],
+    playEffect: 'Yellow Temp',
+    minimapIcon: { size: 2, color: 'Yellow', shape: 'Cross' },
+    alertSound: null
+  },
+  white: {
+    fontSize: 36,
+    textColor: [255, 255, 255, 255],
+    borderColor: [245, 245, 250, 255],
+    backgroundColor: [24, 26, 32, 235],
+    playEffect: 'White Temp',
+    minimapIcon: { size: 2, color: 'White', shape: 'Circle' },
+    alertSound: null
+  },
+  subtle: {
+    fontSize: 30,
+    textColor: [235, 210, 130, 230],
+    borderColor: [145, 120, 45, 150],
+    backgroundColor: [18, 16, 10, 140],
+    playEffect: '',
+    minimapIcon: null,
+    alertSound: null
+  }
+};
+
+function detectGoldPreset(style?: CustomItemStyle): 'gold' | 'white' | 'subtle' {
+  const bg = style?.backgroundColor;
+  const brd = style?.borderColor;
+  if (bg && bg[3] < 160) return 'subtle';
+  if (brd && brd[0] > 230 && brd[1] > 230 && brd[2] > 230) return 'white';
+  return 'gold';
+}
+
+function clampAlpha(n: number): number {
+  return Math.max(0, Math.min(255, Math.round(n)));
+}
+
+function alphaPct(alpha: number): string {
+  return `${Math.round((clampAlpha(alpha) / 255) * 100)}%`;
+}
+
+function previewPx(fontSize: number): number {
+  return Math.max(10, Math.min(22, Math.round(fontSize * 0.48)));
+}
+
+function rgbaStr(r: number, g: number, b: number, a: number): string {
+  return `rgba(${r}, ${g}, ${b}, ${(clampAlpha(a) / 255).toFixed(3)})`;
+}
+
+const DEFAULT_HIDDEN_STYLE: HiddenItemsStyleConfig = {
+  enabled: false,
+  fontSize: 18,
+  keepNativeTextColor: false,
+  textOpacity: 165,
+  borderOpacity: 0,
+  backgroundOpacity: 85,
+  textColor: [185, 185, 195, 165],
+  borderColor: [60, 60, 70, 0],
+  backgroundColor: [12, 12, 14, 85]
 };
 
 export const DashboardTab: React.FC<Props> = ({
@@ -58,57 +124,93 @@ export const DashboardTab: React.FC<Props> = ({
   const [goldVisibility, setGoldVisibility] = useState<RuleVisibility>(
     config.filter.groupRules?.gold?.visibility ?? 'auto'
   );
-  const [goldPreset, setGoldPreset] = useState<'gold' | 'white' | 'subtle'>(() => {
-    const bg = config.filter.groupRules?.gold?.customStyle?.backgroundColor;
-    const brd = config.filter.groupRules?.gold?.customStyle?.borderColor;
-    if (bg && bg[3] < 160) return 'subtle';
-    if (brd && brd[0] > 230 && brd[1] > 230 && brd[2] > 230) return 'white';
-    return 'gold';
-  });
+  const initialGoldStyle = config.filter.groupRules?.gold?.customStyle;
+  const [goldPreset, setGoldPreset] = useState<'gold' | 'white' | 'subtle'>(() =>
+    detectGoldPreset(initialGoldStyle)
+  );
+  const [goldFontSize, setGoldFontSize] = useState<number>(
+    initialGoldStyle?.fontSize ?? GOLD_PRESET_STYLES[detectGoldPreset(initialGoldStyle)].fontSize ?? 36
+  );
+  const [goldTextAlpha, setGoldTextAlpha] = useState<number>(
+    initialGoldStyle?.textColor?.[3] ?? GOLD_PRESET_STYLES[detectGoldPreset(initialGoldStyle)].textColor?.[3] ?? 255
+  );
+  const [goldBorderAlpha, setGoldBorderAlpha] = useState<number>(
+    initialGoldStyle?.borderColor?.[3] ?? GOLD_PRESET_STYLES[detectGoldPreset(initialGoldStyle)].borderColor?.[3] ?? 240
+  );
+  const [goldBgAlpha, setGoldBgAlpha] = useState<number>(
+    initialGoldStyle?.backgroundColor?.[3] ?? GOLD_PRESET_STYLES[detectGoldPreset(initialGoldStyle)].backgroundColor?.[3] ?? 232
+  );
+
+  const initialHidden = config.filter.hiddenItemsStyle;
+  const [hiddenEnabled, setHiddenEnabled] = useState<boolean>(Boolean(initialHidden?.enabled));
+  const [hiddenFontSize, setHiddenFontSize] = useState<number>(initialHidden?.fontSize ?? DEFAULT_HIDDEN_STYLE.fontSize);
+  const [hiddenKeepNativeText, setHiddenKeepNativeText] = useState<boolean>(
+    Boolean(initialHidden?.keepNativeTextColor)
+  );
+  const [hiddenTextOpacity, setHiddenTextOpacity] = useState<number>(
+    initialHidden?.textOpacity ?? initialHidden?.textColor?.[3] ?? DEFAULT_HIDDEN_STYLE.textOpacity ?? 165
+  );
+  const [hiddenBorderOpacity, setHiddenBorderOpacity] = useState<number>(
+    initialHidden?.borderOpacity ?? initialHidden?.borderColor?.[3] ?? DEFAULT_HIDDEN_STYLE.borderOpacity
+  );
+  const [hiddenBgOpacity, setHiddenBgOpacity] = useState<number>(
+    initialHidden?.backgroundOpacity ?? initialHidden?.backgroundColor?.[3] ?? DEFAULT_HIDDEN_STYLE.backgroundOpacity
+  );
 
   useEffect(() => {
     setFilterName(config.filter.filterName);
     setAppendDateTime(config.filter.appendDateTime ?? true);
     setMinGoldStack(config.filter.minGoldStack ?? 200);
     setGoldVisibility(config.filter.groupRules?.gold?.visibility ?? 'auto');
-  }, [config.filter.filterName, config.filter.appendDateTime, config.filter.minGoldStack, config.filter.groupRules?.gold?.visibility]);
+    const gs = config.filter.groupRules?.gold?.customStyle;
+    const preset = detectGoldPreset(gs);
+    setGoldPreset(preset);
+    setGoldFontSize(gs?.fontSize ?? GOLD_PRESET_STYLES[preset].fontSize ?? 36);
+    setGoldTextAlpha(gs?.textColor?.[3] ?? GOLD_PRESET_STYLES[preset].textColor?.[3] ?? 255);
+    setGoldBorderAlpha(gs?.borderColor?.[3] ?? GOLD_PRESET_STYLES[preset].borderColor?.[3] ?? 240);
+    setGoldBgAlpha(gs?.backgroundColor?.[3] ?? GOLD_PRESET_STYLES[preset].backgroundColor?.[3] ?? 232);
+  }, [
+    config.filter.filterName,
+    config.filter.appendDateTime,
+    config.filter.minGoldStack,
+    config.filter.groupRules?.gold
+  ]);
 
-  const GOLD_PRESET_STYLES: Record<'gold' | 'white' | 'subtle', CustomItemStyle> = {
-    gold: {
-      fontSize: 36,
-      textColor: [255, 225, 110, 255],
-      borderColor: [220, 175, 45, 240],
-      backgroundColor: [38, 30, 8, 232],
-      playEffect: 'Yellow Temp',
-      minimapIcon: { size: 2, color: 'Yellow', shape: 'Cross' },
-      alertSound: null
-    },
-    white: {
-      fontSize: 36,
-      textColor: [255, 255, 255, 255],
-      borderColor: [245, 245, 250, 255],
-      backgroundColor: [24, 26, 32, 235],
-      playEffect: 'White Temp',
-      minimapIcon: { size: 2, color: 'White', shape: 'Circle' },
-      alertSound: null
-    },
-    subtle: {
-      fontSize: 30,
-      textColor: [235, 210, 130, 230],
-      borderColor: [145, 120, 45, 150],
-      backgroundColor: [18, 16, 10, 140],
-      playEffect: '',
-      minimapIcon: null,
-      alertSound: null
-    }
+  useEffect(() => {
+    const hs = config.filter.hiddenItemsStyle;
+    setHiddenEnabled(Boolean(hs?.enabled));
+    setHiddenFontSize(hs?.fontSize ?? DEFAULT_HIDDEN_STYLE.fontSize);
+    setHiddenKeepNativeText(Boolean(hs?.keepNativeTextColor));
+    setHiddenTextOpacity(hs?.textOpacity ?? hs?.textColor?.[3] ?? DEFAULT_HIDDEN_STYLE.textOpacity ?? 165);
+    setHiddenBorderOpacity(hs?.borderOpacity ?? hs?.borderColor?.[3] ?? DEFAULT_HIDDEN_STYLE.borderOpacity);
+    setHiddenBgOpacity(hs?.backgroundOpacity ?? hs?.backgroundColor?.[3] ?? DEFAULT_HIDDEN_STYLE.backgroundOpacity);
+  }, [config.filter.hiddenItemsStyle]);
+
+  const handleSelectGoldPreset = (nextPreset: 'gold' | 'white' | 'subtle') => {
+    const ps = GOLD_PRESET_STYLES[nextPreset];
+    setGoldPreset(nextPreset);
+    setGoldFontSize(ps.fontSize ?? 36);
+    setGoldTextAlpha(ps.textColor?.[3] ?? 255);
+    setGoldBorderAlpha(ps.borderColor?.[3] ?? 240);
+    setGoldBgAlpha(ps.backgroundColor?.[3] ?? 232);
   };
 
   const handleSaveGold = async () => {
+    const base = GOLD_PRESET_STYLES[goldPreset];
+    const tc = base.textColor ?? [255, 225, 110, 255];
+    const bc = base.borderColor ?? [220, 175, 45, 240];
+    const bg = base.backgroundColor ?? [38, 30, 8, 232];
     const nextGroupRules = {
       ...(config.filter.groupRules ?? {}),
       gold: {
         visibility: goldVisibility,
-        customStyle: GOLD_PRESET_STYLES[goldPreset]
+        customStyle: {
+          ...base,
+          fontSize: Math.max(18, Math.min(45, Math.round(goldFontSize || 36))),
+          textColor: [tc[0], tc[1], tc[2], clampAlpha(goldTextAlpha)] as [number, number, number, number],
+          borderColor: [bc[0], bc[1], bc[2], clampAlpha(goldBorderAlpha)] as [number, number, number, number],
+          backgroundColor: [bg[0], bg[1], bg[2], clampAlpha(goldBgAlpha)] as [number, number, number, number]
+        }
       }
     };
     await onSaveConfig({
@@ -119,6 +221,40 @@ export const DashboardTab: React.FC<Props> = ({
       }
     });
   };
+
+  const handleSaveHiddenItems = async (override?: Partial<HiddenItemsStyleConfig>) => {
+    const next: HiddenItemsStyleConfig = {
+      enabled: override?.enabled ?? hiddenEnabled,
+      fontSize: Math.max(18, Math.min(45, Math.round(override?.fontSize ?? hiddenFontSize ?? 18))),
+      keepNativeTextColor: override?.keepNativeTextColor ?? hiddenKeepNativeText,
+      textOpacity: clampAlpha(override?.textOpacity ?? hiddenTextOpacity),
+      borderOpacity: clampAlpha(override?.borderOpacity ?? hiddenBorderOpacity),
+      backgroundOpacity: clampAlpha(override?.backgroundOpacity ?? hiddenBgOpacity),
+      textColor: [185, 185, 195, clampAlpha(override?.textOpacity ?? hiddenTextOpacity)],
+      borderColor: [60, 60, 70, clampAlpha(override?.borderOpacity ?? hiddenBorderOpacity)],
+      backgroundColor: [12, 12, 14, clampAlpha(override?.backgroundOpacity ?? hiddenBgOpacity)]
+    };
+    setHiddenEnabled(next.enabled);
+    setHiddenFontSize(next.fontSize);
+    setHiddenKeepNativeText(Boolean(next.keepNativeTextColor));
+    setHiddenTextOpacity(next.textOpacity ?? 165);
+    setHiddenBorderOpacity(next.borderOpacity);
+    setHiddenBgOpacity(next.backgroundOpacity);
+    await onSaveConfig({
+      filter: {
+        ...config.filter,
+        hiddenItemsStyle: next
+      }
+    });
+  };
+
+  const goldBaseStyle = GOLD_PRESET_STYLES[goldPreset];
+  const goldPreviewText = goldBaseStyle.textColor ?? [255, 225, 110, 255];
+  const goldPreviewBorder = goldBaseStyle.borderColor ?? [220, 175, 45, 240];
+  const goldPreviewBg = goldBaseStyle.backgroundColor ?? [38, 30, 8, 232];
+  const hasSpecialGoldOverride = Boolean(
+    config.filter.tierListStyles?.special?.gold || config.filter.tierListStyles?.special?.goldHuge
+  );
 
   const previewBaseName = (filterName.replace(/[^a-z0-9_ -]/gi, '').trim() || 'PoE2MarketSync')
     .replace(/\.filter$/i, '')
@@ -553,13 +689,91 @@ export const DashboardTab: React.FC<Props> = ({
             Стиль таблички золота
             <select
               value={goldPreset}
-              onChange={(e) => setGoldPreset(e.target.value as 'gold' | 'white' | 'subtle')}
+              onChange={(e) => handleSelectGoldPreset(e.target.value as 'gold' | 'white' | 'subtle')}
             >
               <option value="gold">Золотистый (жёлтая рамка)</option>
               <option value="white">Белая рамка (как классика)</option>
               <option value="subtle">Компактный полупрозрачный</option>
             </select>
           </label>
+        </div>
+
+        <div className="grid-4" style={{ gap: 12, marginBottom: 12 }}>
+          <div className="loot-mini-slider">
+            <div className="loot-mini-slider-head">
+              <span>Размер шрифта</span>
+              <strong className="tabular">{goldFontSize}</strong>
+            </div>
+            <input
+              type="range"
+              min={18}
+              max={45}
+              value={goldFontSize}
+              onChange={(e) => setGoldFontSize(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="loot-mini-slider">
+            <div className="loot-mini-slider-head">
+              <span>Фон (видимость)</span>
+              <strong className="tabular">{alphaPct(goldBgAlpha)} ({goldBgAlpha})</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={255}
+              value={goldBgAlpha}
+              onChange={(e) => setGoldBgAlpha(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="loot-mini-slider">
+            <div className="loot-mini-slider-head">
+              <span>Рамка (видимость)</span>
+              <strong className="tabular">{alphaPct(goldBorderAlpha)} ({goldBorderAlpha})</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={255}
+              value={goldBorderAlpha}
+              onChange={(e) => setGoldBorderAlpha(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="loot-mini-slider">
+            <div className="loot-mini-slider-head">
+              <span>Текст (видимость)</span>
+              <strong className="tabular">{alphaPct(goldTextAlpha)} ({goldTextAlpha})</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={255}
+              value={goldTextAlpha}
+              onChange={(e) => setGoldTextAlpha(Number(e.target.value))}
+            />
+          </div>
+        </div>
+
+        <div className="alt-preview-strip">
+          <span className="muted" style={{ fontSize: '0.76rem', marginRight: 4 }}>Превью:</span>
+          <span
+            className="alt-preview-label"
+            style={{
+              fontSize: previewPx(goldFontSize),
+              color: rgbaStr(goldPreviewText[0], goldPreviewText[1], goldPreviewText[2], goldTextAlpha),
+              borderColor: rgbaStr(goldPreviewBorder[0], goldPreviewBorder[1], goldPreviewBorder[2], goldBorderAlpha),
+              backgroundColor: rgbaStr(goldPreviewBg[0], goldPreviewBg[1], goldPreviewBg[2], goldBgAlpha)
+            }}
+          >
+            {Math.max(1, minGoldStack)} Gold
+          </span>
+          {hasSpecialGoldOverride && (
+            <span className="muted" style={{ fontSize: '0.75rem', marginLeft: 'auto' }}>
+              Для части групп задан отдельный стиль в «Особые стили → Золото».
+            </span>
+          )}
         </div>
 
         <div className="row-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -584,6 +798,217 @@ export const DashboardTab: React.FC<Props> = ({
           >
             <Save size={14} />
             Сохранить золото
+          </button>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+          <h2 style={{ margin: 0 }}>
+            <EyeOff size={18} color="#94a3b8" />
+            Скрытые предметы (при нажатии ALT)
+          </h2>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={hiddenEnabled}
+              onChange={(e) => setHiddenEnabled(e.target.checked)}
+            />
+            Включить свой размер и прозрачность
+          </label>
+        </div>
+        <p className="muted" style={{ marginTop: 0, marginBottom: 12, fontSize: '0.84rem' }}>
+          Когда на земле много мусора и вы нажимаете <strong>ALT</strong>, скрытые предметы остаются видны.
+          Уменьшите шрифт (до 18) и сделайте рамки/фон прозрачными, чтобы они не перекрывали весь экран.
+        </p>
+
+        <div className="grid-4" style={{ gap: 12, marginBottom: 12, opacity: hiddenEnabled ? 1 : 0.55 }}>
+          <div className="loot-mini-slider">
+            <div className="loot-mini-slider-head">
+              <span>Размер шрифта</span>
+              <strong className="tabular">{hiddenFontSize}</strong>
+            </div>
+            <input
+              type="range"
+              min={18}
+              max={45}
+              disabled={!hiddenEnabled}
+              value={hiddenFontSize}
+              onChange={(e) => setHiddenFontSize(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="loot-mini-slider">
+            <div className="loot-mini-slider-head">
+              <span>Фон (видимость)</span>
+              <strong className="tabular">{alphaPct(hiddenBgOpacity)} ({hiddenBgOpacity})</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={255}
+              disabled={!hiddenEnabled}
+              value={hiddenBgOpacity}
+              onChange={(e) => setHiddenBgOpacity(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="loot-mini-slider">
+            <div className="loot-mini-slider-head">
+              <span>Рамка (видимость)</span>
+              <strong className="tabular">{alphaPct(hiddenBorderOpacity)} ({hiddenBorderOpacity})</strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={255}
+              disabled={!hiddenEnabled}
+              value={hiddenBorderOpacity}
+              onChange={(e) => setHiddenBorderOpacity(Number(e.target.value))}
+            />
+          </div>
+
+          <div className="loot-mini-slider">
+            <div className="loot-mini-slider-head">
+              <span>Текст (видимость)</span>
+              <strong className="tabular">
+                {hiddenKeepNativeText ? 'родной' : `${alphaPct(hiddenTextOpacity)} (${hiddenTextOpacity})`}
+              </strong>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={255}
+              disabled={!hiddenEnabled || hiddenKeepNativeText}
+              value={hiddenTextOpacity}
+              onChange={(e) => setHiddenTextOpacity(Number(e.target.value))}
+            />
+          </div>
+        </div>
+
+        <label
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: '0.82rem',
+            marginBottom: 10,
+            cursor: hiddenEnabled ? 'pointer' : 'default',
+            opacity: hiddenEnabled ? 1 : 0.55
+          }}
+        >
+          <input
+            type="checkbox"
+            disabled={!hiddenEnabled}
+            checked={hiddenKeepNativeText}
+            onChange={(e) => setHiddenKeepNativeText(e.target.checked)}
+          />
+          Сохранять родной цвет редкости текста (белый/синий/жёлтый, без SetTextColor)
+        </label>
+
+        <div className="alt-preview-strip">
+          <span className="muted" style={{ fontSize: '0.76rem', marginRight: 4 }}>Превью ALT:</span>
+          {[
+            { name: 'Iron Hat', native: [210, 210, 210] as const },
+            { name: 'Sapphire Ring', native: [136, 175, 255] as const },
+            { name: 'Strife Pick', native: [255, 240, 100] as const }
+          ].map((sample) => (
+            <span
+              key={sample.name}
+              className="alt-preview-label"
+              style={
+                hiddenEnabled
+                  ? {
+                      fontSize: previewPx(hiddenFontSize),
+                      color: hiddenKeepNativeText
+                        ? `rgba(${sample.native[0]}, ${sample.native[1]}, ${sample.native[2]}, 1)`
+                        : rgbaStr(185, 185, 195, hiddenTextOpacity),
+                      borderColor: rgbaStr(60, 60, 70, hiddenBorderOpacity),
+                      backgroundColor: rgbaStr(12, 12, 14, hiddenBgOpacity)
+                    }
+                  : {
+                      fontSize: previewPx(32),
+                      color: `rgba(${sample.native[0]}, ${sample.native[1]}, ${sample.native[2]}, 1)`,
+                      borderColor: 'rgba(130, 130, 130, 0.7)',
+                      backgroundColor: 'rgba(0, 0, 0, 0.85)'
+                    }
+              }
+            >
+              {sample.name}
+            </span>
+          ))}
+        </div>
+
+        <div className="row-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+          <div className="row-actions" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <span className="muted" style={{ fontSize: '0.78rem' }}>Пресеты:</span>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={() =>
+                void handleSaveHiddenItems({
+                  enabled: true,
+                  fontSize: 18,
+                  keepNativeTextColor: false,
+                  textOpacity: 155,
+                  borderOpacity: 0,
+                  backgroundOpacity: 60
+                })
+              }
+            >
+              Минимум (18, без рамок)
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={() =>
+                void handleSaveHiddenItems({
+                  enabled: true,
+                  fontSize: 18,
+                  keepNativeTextColor: true,
+                  borderOpacity: 0,
+                  backgroundOpacity: 75
+                })
+              }
+            >
+              Родные цвета (18)
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={() =>
+                void handleSaveHiddenItems({
+                  enabled: true,
+                  fontSize: 18,
+                  keepNativeTextColor: false,
+                  textOpacity: 95,
+                  borderOpacity: 0,
+                  backgroundOpacity: 20
+                })
+              }
+            >
+              Почти прозрачно
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={busy}
+              onClick={() => void handleSaveHiddenItems({ enabled: false })}
+            >
+              Стандарт PoE 2
+            </button>
+          </div>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy}
+            onClick={() => void handleSaveHiddenItems()}
+          >
+            <Save size={14} />
+            Сохранить скрытые
           </button>
         </div>
       </div>

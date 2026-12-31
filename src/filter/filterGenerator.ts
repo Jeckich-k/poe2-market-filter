@@ -3,6 +3,7 @@ import type {
   CustomItemStyle,
   FilterGroupKey,
   GroupRule,
+  HiddenItemsStyleConfig,
   ItemOverrideRule,
   ItemSlotKey,
   LevelStageRule,
@@ -122,11 +123,35 @@ function withDefaultAlertSound(
   return { ...tier, alertSound: fallbackSound };
 }
 
+let activeHiddenItemsStyle: HiddenItemsStyleConfig | undefined;
+
+function clampAlpha(value: number): number {
+  return Math.min(255, Math.max(0, Math.round(value)));
+}
+
 function renderTierStyling(tier: TierConfig): string[] {
   if (tier.action === 'Hide') {
-    // Omit style overrides on Hide blocks so holding Alt shows items in PoE 2's clean native rarity colors
-    // (white normal, blue magic, yellow rare, orange unique, cream currency) instead of tiny invisible text or loud boxes.
-    return [];
+    const hs = activeHiddenItemsStyle;
+    if (!hs?.enabled) {
+      // Omit style overrides on Hide blocks so holding Alt shows items in PoE 2's clean native rarity colors
+      // (white normal, blue magic, yellow rare, orange unique, cream currency) instead of tiny invisible text or loud boxes.
+      return [];
+    }
+    const lines: string[] = [
+      `    SetFontSize ${Math.min(45, Math.max(18, Math.round(hs.fontSize || 18)))}`
+    ];
+    if (!hs.keepNativeTextColor) {
+      const tc = hs.textColor ?? [165, 165, 175, 180];
+      const ta = clampAlpha(hs.textOpacity ?? tc[3]);
+      lines.push(`    SetTextColor ${formatRgba([tc[0], tc[1], tc[2], ta])}`);
+    }
+    const bc = hs.borderColor ?? [55, 55, 65, 0];
+    const ba = clampAlpha(hs.borderOpacity ?? bc[3]);
+    lines.push(`    SetBorderColor ${formatRgba([bc[0], bc[1], bc[2], ba])}`);
+    const bg = hs.backgroundColor ?? [12, 12, 14, 90];
+    const bga = clampAlpha(hs.backgroundOpacity ?? bg[3]);
+    lines.push(`    SetBackgroundColor ${formatRgba([bg[0], bg[1], bg[2], bga])}`);
+    return lines;
   }
 
   const lines: string[] = [
@@ -2093,6 +2118,19 @@ export interface BuiltFilterOutput {
  * and user color/visibility overrides.
  */
 export function buildMarketFilter(
+  config: AppConfig,
+  snapshot: MarketSnapshot
+): BuiltFilterOutput {
+  const prevHiddenStyle = activeHiddenItemsStyle;
+  activeHiddenItemsStyle = config.filter.hiddenItemsStyle;
+  try {
+    return buildMarketFilterInner(config, snapshot);
+  } finally {
+    activeHiddenItemsStyle = prevHiddenStyle;
+  }
+}
+
+function buildMarketFilterInner(
   config: AppConfig,
   snapshot: MarketSnapshot
 ): BuiltFilterOutput {

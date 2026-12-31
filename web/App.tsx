@@ -1,15 +1,29 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Activity, Crown, Layers, Package, RefreshCw, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp } from 'lucide-react';
+import { Activity, Crown, Layers, Package, RefreshCw, Save, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp } from 'lucide-react';
 import { ChanceBasesTab } from './components/ChanceBasesTab';
 import { DashboardTab } from './components/DashboardTab';
 import { ItemsTierTab } from './components/ItemsTierTab';
 import { ModsTierTab } from './components/ModsTierTab';
+import { SaveFilterModal, type SaveFilterModalMode } from './components/SaveFilterModal';
 import { ScoutMarketTab } from './components/ScoutMarketTab';
 import { SettingsShareModal } from './components/SettingsShareModal';
 import { TierListTab } from './components/TierListTab';
 import { UniquesTierTab } from './components/UniquesTierTab';
+import {
+  DEFAULT_POE2_PATH_DISPLAY,
+  clearSavedDirectoryHandle,
+  ensureDirectoryPermission,
+  getSavedDirectoryHandle,
+  hasFileSystemAccess,
+  hasLocalAutoSavePermission,
+  pickAndResolvePoe2Folder,
+  saveDirectoryHandle,
+  setLocalAutoSavePermission,
+  writeFilterFileToHandle
+} from './services/filterSave';
 import { runtime } from './services/runtime';
 import type {
+  FilterDirectoryInfo,
   ItemLanguage,
   ItemOverrideRule,
   PublicAppConfig,
@@ -38,6 +52,10 @@ export const App: React.FC = () => {
   const [marketRefreshToken, setMarketRefreshToken] = useState(0);
   const [uiReloadKey, setUiReloadKey] = useState(0);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [filterDirInfo, setFilterDirInfo] = useState<FilterDirectoryInfo | null>(null);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [saveModalMode, setSaveModalMode] = useState<SaveFilterModalMode>('request-permission');
+  const [saveModalError, setSaveModalError] = useState<string | null>(null);
 
   const loadState = useCallback(async () => {
     try {
@@ -46,6 +64,7 @@ export const App: React.FC = () => {
       setWatcherRunning(Boolean(data.watcherRunning));
       setNextAutoSyncAt(data.nextAutoSyncAt ?? null);
       setLastAutoSyncError(data.lastAutoSyncError ?? null);
+      setFilterDirInfo(data.filterDirectoryInfo ?? null);
       setSnapshotSummary(data.snapshotSummary ?? null);
       setLastFilterResult(data.lastFilterResult ?? null);
     } catch (err) {
@@ -175,15 +194,232 @@ export const App: React.FC = () => {
     try {
       const data = await runtime.generateFilter({ download: runtime.isStatic });
       setLastFilterResult(data.filterResult);
-      const fileLabel = data.filterResult.writtenPaths[0] ?? 'PoE2MarketSync.filter';
+      const savedPath = data.filterResult.writtenPaths[data.filterResult.writtenPaths.length - 1] ?? 'PoE2MarketSync.filter';
       setBanner({
         kind: 'info',
         text: runtime.isStatic
-          ? `Файл ${fileLabel} скачан (${data.filterResult.stats.blockCount} блоков). Положите его в Documents\\My Games\\Path of Exile 2 и нажмите Reload в игре.`
-          : `.filter обновлён (${data.filterResult.stats.blockCount} блоков). Нажми Reload в PoE 2.`
+          ? `Файл ${savedPath} скачан (${data.filterResult.stats.blockCount} блоков). Положите его в Documents\\My Games\\Path of Exile 2 и нажмите Reload в игре.`
+          : `Файл сохранён: ${savedPath} (${data.filterResult.stats.blockCount} блоков). Нажми Reload в PoE 2.`
       });
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const writeToBrowserHandle = async (handle: FileSystemDirectoryHandle, folderLabel?: string) => {
+    const data = await runtime.generateFilter({ download: false });
+    const filename = data.filterResult.writtenPaths[0] || 'PoE2MarketSync.filter';
+    const text = data.filterText ?? '';
+    await writeFilterFileToHandle(handle, filename, text);
+    setLastFilterResult(data.filterResult);
+    const label = folderLabel || handle.name;
+    setBanner({
+      kind: 'info',
+      text: `Файл «${filename}» сохранён в папку «${label}» (${data.filterResult.stats.blockCount} блоков). Нажмите Reload в PoE 2.`
+    });
+  };
+
+  const runServerSaveFilter = async (targetDir?: string) => {
+    if (targetDir && config && config.filter.outputDirectory !== targetDir) {
+      const savedCfg = await runtime.saveConfig({
+        filter: {
+          ...config.filter,
+          outputDirectory: targetDir
+        }
+      });
+      setConfig(savedCfg.config);
+    }
+    const data = await runtime.generateFilter({ download: false });
+    setLastFilterResult(data.filterResult);
+    await loadState();
+    const written = data.filterResult.writtenPaths;
+    const savedPath = written[written.length - 1] ?? 'PoE2MarketSync.filter';
+    setBanner({
+      kind: 'info',
+      text: `Файл фильтра сохранён: ${savedPath} (${data.filterResult.stats.blockCount} блоков). Нажмите Reload в PoE 2.`
+    });
+  };
+
+  const handleSaveFilterClick = async () => {
+    setSaveModalError(null);
+    if (runtime.isStatic) {
+      if (!hasFileSystemAccess()) {
+        setSaveModalMode('request-permission');
+        setSaveModalOpen(true);
+        return;
+      }
+      setBusy(true);
+      setBanner(null);
+      try {
+        const savedHandle = await getSavedDirectoryHandle();
+        if (!savedHandle) {
+          setSaveModalMode('request-permission');
+          setSaveModalOpen(true);
+          return;
+        }
+        const permitted = await ensureDirectoryPermission(savedHandle, true);
+        if (!permitted) {
+          setSaveModalError('Браузер не получил разрешение на запись в выбранную папку.');
+          setSaveModalMode('request-permission');
+          setSaveModalOpen(true);
+          return;
+        }
+        try {
+          await writeToBrowserHandle(savedHandle);
+        } catch {
+          await clearSavedDirectoryHandle();
+          setSaveModalError('Ранее выбранная папка недоступна или была удалена.');
+          setSaveModalMode('missing-folder');
+          setSaveModalOpen(true);
+        }
+      } catch (err) {
+        setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    // Local server mode
+    setBusy(true);
+    setBanner(null);
+    try {
+      const state = await runtime.getState();
+      const info = state.filterDirectoryInfo ?? null;
+      setFilterDirInfo(info);
+      setConfig(state.config);
+      const hasDefault = Boolean(info?.defaultDirExists);
+      const hasConfigured = Boolean(info?.outputDirectoryExists);
+      const permitted = hasLocalAutoSavePermission();
+
+      if (permitted && (hasConfigured || hasDefault)) {
+        const target = hasConfigured ? info!.outputDirectory : info!.defaultDir;
+        await runServerSaveFilter(target);
+        return;
+      }
+
+      if (!hasDefault && !hasConfigured) {
+        setSaveModalMode('missing-folder');
+        setSaveModalOpen(true);
+        return;
+      }
+
+      setSaveModalMode('request-permission');
+      setSaveModalOpen(true);
+    } catch (err) {
+      setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAllowAndSaveFilter = async () => {
+    setBusy(true);
+    setSaveModalError(null);
+    setBanner(null);
+    try {
+      if (runtime.isStatic) {
+        const result = await pickAndResolvePoe2Folder(true);
+        if (result.status === 'cancelled') return;
+        if (result.status === 'unsupported') {
+          setSaveModalError('Браузер не поддерживает выбор папки. Используйте кнопку «Скачать файл».');
+          return;
+        }
+        if (result.status === 'missing_poe2_folder') {
+          setSaveModalMode('missing-folder');
+          return;
+        }
+        await saveDirectoryHandle(result.handle);
+        await writeToBrowserHandle(result.handle, result.folderLabel);
+        setSaveModalOpen(false);
+        return;
+      }
+
+      if (filterDirInfo && !filterDirInfo.defaultDirExists && !filterDirInfo.outputDirectoryExists) {
+        setSaveModalMode('missing-folder');
+        return;
+      }
+
+      setLocalAutoSavePermission(true);
+      const preferredDir = filterDirInfo?.defaultDirExists
+        ? filterDirInfo.defaultDir
+        : filterDirInfo?.outputDirectory;
+      await runServerSaveFilter(preferredDir);
+      setSaveModalOpen(false);
+    } catch (err) {
+      setSaveModalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePickOtherFilterFolder = async () => {
+    setBusy(true);
+    setSaveModalError(null);
+    setBanner(null);
+    try {
+      const result = await pickAndResolvePoe2Folder(false);
+      if (result.status === 'cancelled') return;
+      if (result.status === 'unsupported' || result.status === 'missing_poe2_folder') {
+        setSaveModalError('Не удалось выбрать папку через браузер.');
+        return;
+      }
+      await saveDirectoryHandle(result.handle);
+      if (runtime.isStatic) {
+        await writeToBrowserHandle(result.handle, result.folderLabel);
+      } else {
+        const preview = await runtime.previewFilter();
+        const rawSafeName = (config?.filter.filterName.replace(/[^a-z0-9_ -]/gi, '').trim() || 'PoE2MarketSync')
+          .replace(/\.filter$/i, '')
+          .replace(/_\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?$/, '');
+        const d = new Date();
+        const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
+        const filename = config?.filter.appendDateTime === false ? `${rawSafeName}.filter` : `${rawSafeName}_${stamp}.filter`;
+        await writeFilterFileToHandle(result.handle, filename, preview.filterText);
+        setBanner({
+          kind: 'info',
+          text: `Файл «${filename}» сохранён в папку «${result.folderLabel}» (${preview.stats.blockCount} блоков). Нажмите Reload в PoE 2.`
+        });
+      }
+      setSaveModalOpen(false);
+    } catch (err) {
+      setSaveModalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveCustomFilterPath = async (dir: string) => {
+    setBusy(true);
+    setSaveModalError(null);
+    setBanner(null);
+    try {
+      setLocalAutoSavePermission(true);
+      await runServerSaveFilter(dir);
+      setSaveModalOpen(false);
+    } catch (err) {
+      setSaveModalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFallbackDownloadFilter = async () => {
+    setBusy(true);
+    setBanner(null);
+    try {
+      const data = await runtime.generateFilter({ download: true });
+      setLastFilterResult(data.filterResult);
+      const fileLabel = data.filterResult.writtenPaths[0] ?? 'PoE2MarketSync.filter';
+      setBanner({
+        kind: 'info',
+        text: `Файл «${fileLabel}» скачан (${data.filterResult.stats.blockCount} блоков). Положите его в ${DEFAULT_POE2_PATH_DISPLAY} и нажмите Reload в PoE 2.`
+      });
+      setSaveModalOpen(false);
+    } catch (err) {
+      setSaveModalError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -386,9 +622,24 @@ export const App: React.FC = () => {
             </span>
           )}
 
-          <button className="btn primary sm" disabled={busy} onClick={() => void handleSyncAll()}>
-            <RefreshCw size={13} className={busy ? 'spin' : ''} />
-            {busy ? 'Синхронизация...' : 'Обновить цены'}
+          <button
+            className="btn sm scout-icon-btn"
+            disabled={busy}
+            onClick={() => void handleSyncAll()}
+            title={busy ? 'Синхронизация...' : 'Обновить цены'}
+            aria-label={busy ? 'Синхронизация...' : 'Обновить цены'}
+          >
+            <RefreshCw size={14} className={busy ? 'spin' : ''} />
+          </button>
+
+          <button
+            className="btn primary sm"
+            disabled={busy}
+            onClick={() => void handleSaveFilterClick()}
+            title="Сохранить файл .filter"
+          >
+            <Save size={13} />
+            Сохранить фильтр
           </button>
         </nav>
       </header>
@@ -491,6 +742,22 @@ export const App: React.FC = () => {
         onClose={() => setShareModalOpen(false)}
         onExport={handleExportSettings}
         onApplyImport={handleImportSettings}
+      />
+
+      <SaveFilterModal
+        open={saveModalOpen}
+        mode={saveModalMode}
+        isStaticMode={runtime.isStatic}
+        supportsFsAccess={hasFileSystemAccess()}
+        defaultPath={filterDirInfo?.defaultDir || DEFAULT_POE2_PATH_DISPLAY}
+        customPath={filterDirInfo?.outputDirectory || config.filter.outputDirectory}
+        errorText={saveModalError}
+        busy={busy}
+        onClose={() => setSaveModalOpen(false)}
+        onAllowAndSave={handleAllowAndSaveFilter}
+        onPickOtherFolder={handlePickOtherFilterFolder}
+        onSaveCustomPath={handleSaveCustomFilterPath}
+        onFallbackDownload={handleFallbackDownloadFilter}
       />
     </div>
   );

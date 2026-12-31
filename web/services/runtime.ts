@@ -38,6 +38,7 @@ import {
 } from '../../src/filter/tierResolver';
 import { matchesMarketSearch } from '../../src/market/searchMatcher';
 import type {
+  FilterDirectoryInfo,
   FilterResultSummary,
   ItemOverrideRule as WebItemOverrideRule,
   PublicAppConfig,
@@ -127,6 +128,7 @@ function hydrateConfig(raw: Partial<AppConfig> | null): AppConfig {
           ? parsed.filter!.gearTiers
           : createDefaultGearTiers(),
       baseLists: parsed.filter?.baseLists ?? {},
+      hiddenItemsStyle: parsed.filter?.hiddenItemsStyle,
       stylePresets: Array.isArray(parsed.filter?.stylePresets)
         ? parsed.filter!.stylePresets
         : createDefaultStylePresets()
@@ -372,6 +374,10 @@ function mergeConfigPatch(current: AppConfig, patch: Record<string, unknown>): A
           ? filterPatch.gearTiers
           : (current.filter.gearTiers ?? createDefaultGearTiers()),
       baseLists: filterPatch.baseLists ?? current.filter.baseLists ?? {},
+      hiddenItemsStyle:
+        'hiddenItemsStyle' in filterPatch
+          ? filterPatch.hiddenItemsStyle
+          : current.filter.hiddenItemsStyle,
       stylePresets:
         filterPatch.stylePresets ?? current.filter.stylePresets ?? createDefaultStylePresets(),
       useTierListMode:
@@ -391,6 +397,7 @@ export const runtime = {
     watcherRunning: boolean;
     nextAutoSyncAt: string | null;
     lastAutoSyncError: string | null;
+    filterDirectoryInfo?: FilterDirectoryInfo | null;
     snapshotSummary: SnapshotSummary | null;
     lastFilterResult: FilterResultSummary | null;
   }> {
@@ -416,6 +423,7 @@ export const runtime = {
       watcherRunning: false,
       nextAutoSyncAt: null,
       lastAutoSyncError: null,
+      filterDirectoryInfo: null,
       snapshotSummary: toSnapshotSummary(snapshot),
       lastFilterResult: loadLastFilterMeta()
     };

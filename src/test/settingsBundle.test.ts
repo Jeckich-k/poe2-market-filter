@@ -282,3 +282,21 @@ test('export and import preserve tierListStyles, gearTiers, classicHighlightThem
   assert.equal(patch.filter?.gearTiers?.[0]?.minItemLevel, 80);
   assert.deepEqual(patch.filter?.tierListStyles?.uniques?.excellent?.customStyle, { fontSize: 45 });
 });
+
+test('exports and imports hiddenItemsStyle cleanly', () => {
+  const config = createDefaultConfig();
+  config.filter.hiddenItemsStyle = {
+    enabled: true,
+    fontSize: 19,
+    keepNativeTextColor: true,
+    borderOpacity: 0,
+    backgroundOpacity: 55
+  };
+
+  const bundle = buildExportBundle(config, new Date('2026-12-31T12:00:00.000Z'));
+  const { bundle: parsed } = parseSettingsBundle(bundle);
+  assert.deepEqual(parsed.filter.hiddenItemsStyle, config.filter.hiddenItemsStyle);
+
+  const patch = applySettingsImport(createDefaultConfig(), parsed, { mode: 'replace', applyLeague: false });
+  assert.deepEqual(patch.filter?.hiddenItemsStyle, config.filter.hiddenItemsStyle);
+});

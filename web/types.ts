@@ -293,6 +293,25 @@ export interface UnknownItemsFallbackConfig {
   customStyle?: CustomItemStyle;
 }
 
+export interface HiddenItemsStyleConfig {
+  enabled: boolean;
+  fontSize: number;
+  keepNativeTextColor?: boolean;
+  textOpacity?: number;
+  borderOpacity: number;
+  backgroundOpacity: number;
+  textColor?: RgbaColor;
+  borderColor?: RgbaColor;
+  backgroundColor?: RgbaColor;
+}
+
+export interface FilterDirectoryInfo {
+  defaultDir: string;
+  defaultDirExists: boolean;
+  outputDirectory: string;
+  outputDirectoryExists: boolean;
+}
+
 export interface TierListStylesConfig {
   special?: import('../src/config/specialStyles').SpecialStyles;
   gemsByTier?: boolean;
@@ -339,6 +358,7 @@ export interface PublicAppConfig {
     minCraftingBaseItemLevel: number;
     minUncutGemLevel: number;
     minGoldStack: number;
+    hiddenItemsStyle?: HiddenItemsStyleConfig;
     gearRules?: GearRulesSettings;
     gearTiers?: GearTierConfig[];
     baseLists?: CustomBaseLists;

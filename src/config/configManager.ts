@@ -67,6 +67,7 @@ export class ConfigManager {
               ? parsed.filter.gearTiers
               : createDefaultGearTiers(),
           baseLists: parsed.filter?.baseLists ?? {},
+          hiddenItemsStyle: parsed.filter?.hiddenItemsStyle,
           stylePresets: Array.isArray(parsed.filter?.stylePresets)
             ? parsed.filter.stylePresets
             : createDefaultStylePresets()
@@ -121,6 +122,10 @@ export class ConfigManager {
             ? patch.filter.gearTiers
             : (this.config.filter.gearTiers ?? createDefaultGearTiers()),
         baseLists: patch.filter?.baseLists ?? this.config.filter.baseLists ?? {},
+        hiddenItemsStyle:
+          patch.filter && 'hiddenItemsStyle' in patch.filter
+            ? patch.filter.hiddenItemsStyle
+            : this.config.filter.hiddenItemsStyle,
         stylePresets:
           patch.filter?.stylePresets ?? this.config.filter.stylePresets ?? createDefaultStylePresets(),
         useTierListMode:

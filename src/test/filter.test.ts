@@ -1772,3 +1772,76 @@ test('supports dedicated Exceptional highlight (3S/2S/Quality) in normal and str
   assert.doesNotMatch(offBuilt.filterText, /Exceptional 3-Socket gear/);
   assert.doesNotMatch(offBuilt.filterText, /Exceptional >20% Quality gear/);
 });
+
+test('hiddenItemsStyle configures font size and opacity on Hide blocks for ALT view', () => {
+  const config = createDefaultConfig();
+  const snap = createMockSnapshot();
+
+  // Default disabled: Hide blocks omit style overrides
+  const defBuilt = buildMarketFilter(config, snap);
+  assert.deepEqual(defBuilt.validationErrors, []);
+  const defWisdomBlock = defBuilt.filterText.split('\n\n').find((b) => b.includes('Hide\n    BaseType == "Scroll of Wisdom"'))!;
+  assert.ok(defWisdomBlock);
+  assert.doesNotMatch(defWisdomBlock, /SetFontSize|SetBackgroundColor|SetBorderColor|SetTextColor/);
+
+  // Enabled with custom fontSize + full opacity overrides
+  config.filter.hiddenItemsStyle = {
+    enabled: true,
+    fontSize: 18,
+    keepNativeTextColor: false,
+    textOpacity: 150,
+    borderOpacity: 0,
+    backgroundOpacity: 60,
+    textColor: [185, 185, 195, 150],
+    borderColor: [60, 60, 70, 0],
+    backgroundColor: [12, 12, 14, 60]
+  };
+  const customBuilt = buildMarketFilter(config, snap);
+  assert.deepEqual(customBuilt.validationErrors, []);
+  const wisdomBlock = customBuilt.filterText.split('\n\n').find((b) => b.includes('Hide\n    BaseType == "Scroll of Wisdom"'))!;
+  assert.ok(wisdomBlock);
+  assert.match(wisdomBlock, /SetFontSize 18/);
+  assert.match(wisdomBlock, /SetTextColor 185 185 195 150/);
+  assert.match(wisdomBlock, /SetBorderColor 60 60 70 0/);
+  assert.match(wisdomBlock, /SetBackgroundColor 12 12 14 60/);
+
+  // Enabled with keepNativeTextColor: omits SetTextColor while shrinking font & box opacity
+  config.filter.hiddenItemsStyle = {
+    ...config.filter.hiddenItemsStyle,
+    fontSize: 20,
+    keepNativeTextColor: true,
+    borderOpacity: 0,
+    backgroundOpacity: 40
+  };
+  const nativeBuilt = buildMarketFilter(config, snap);
+  assert.deepEqual(nativeBuilt.validationErrors, []);
+  const nativeWisdomBlock = nativeBuilt.filterText.split('\n\n').find((b) => b.includes('Hide\n    BaseType == "Scroll of Wisdom"'))!;
+  assert.ok(nativeWisdomBlock);
+  assert.match(nativeWisdomBlock, /SetFontSize 20/);
+  assert.doesNotMatch(nativeWisdomBlock, /SetTextColor/);
+  assert.match(nativeWisdomBlock, /SetBorderColor 60 60 70 0/);
+  assert.match(nativeWisdomBlock, /SetBackgroundColor 12 12 14 40/);
+});
+
+test('gold group customStyle applies fontSize and RGBA opacity to highlighted gold', () => {
+  const config = createDefaultConfig();
+  config.filter.groupRules = {
+    gold: {
+      visibility: 'auto',
+      customStyle: {
+        fontSize: 24,
+        textColor: [255, 225, 110, 180],
+        borderColor: [220, 175, 45, 90],
+        backgroundColor: [38, 30, 8, 70]
+      }
+    }
+  };
+  const built = buildMarketFilter(config, createMockSnapshot());
+  assert.deepEqual(built.validationErrors, []);
+  const goldBlock = built.filterText.split('\n\n').find((b) => b.includes('Highlighted Gold Piles'))!;
+  assert.ok(goldBlock);
+  assert.match(goldBlock, /SetFontSize 24/);
+  assert.match(goldBlock, /SetTextColor 255 225 110 180/);
+  assert.match(goldBlock, /SetBorderColor 220 175 45 90/);
+  assert.match(goldBlock, /SetBackgroundColor 38 30 8 70/);
+});
