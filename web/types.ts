@@ -17,6 +17,7 @@ export interface SettingsBundleSummary {
   stylePresetsCount: number;
   baseListOverridesCount: number;
   hasGearRules: boolean;
+  uiStateKeysCount?: number;
 }
 
 export type RgbaColor = [number, number, number, number];

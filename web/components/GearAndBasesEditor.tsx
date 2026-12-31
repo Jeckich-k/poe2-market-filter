@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Palette, Plus, RotateCcw, Search, Shield, X } from 'lucide-react';
+import { runtime } from '../services/runtime';
 import type {
   BaseListCategory,
   CustomBaseLists,
@@ -84,8 +85,8 @@ export const GearAndBasesEditor: React.FC<Props> = ({
   const [editingBase, setEditingBase] = useState<string | null>(null);
 
   useEffect(() => {
-    void fetch('/api/bases')
-      .then((r) => r.json())
+    void runtime
+      .getBases()
       .then((d) => {
         if (d.defaults) {
           setDefaultBases(d.defaults);

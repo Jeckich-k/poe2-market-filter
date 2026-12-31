@@ -2,6 +2,7 @@ node_modules/
 dist/
 data/
 output/
+web/public/data/
 *.log
 *.zip
 *.filter

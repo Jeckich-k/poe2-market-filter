@@ -14,6 +14,7 @@ import {
   Upload,
   X
 } from 'lucide-react';
+import { runtime } from '../services/runtime';
 import type {
   ExchangeRates,
   FilterGroupKey,
@@ -360,9 +361,7 @@ export const TierListTab: React.FC<Props> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/market?limit=2000&category=all&tier=all&ruleFilter=all');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось загрузить предметы');
+      const data = await runtime.getMarket({ limit: 2000, category: 'all', tier: 'all', ruleFilter: 'all' });
       setItems(data.items ?? []);
       if (data.orbIcons) setOrbIcons(data.orbIcons);
     } catch (err) {
@@ -588,8 +587,7 @@ export const TierListTab: React.FC<Props> = ({
   const handleLoadPreview = async () => {
     setPreviewLoading(true);
     try {
-      const res = await fetch('/api/filter/preview', { method: 'POST' });
-      const data = await res.json();
+      const data = await runtime.previewFilter();
       setPreviewText(data.filterText ?? '');
     } finally {
       setPreviewLoading(false);

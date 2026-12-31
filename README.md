@@ -61,6 +61,24 @@ npm run schedule:install
 npm test
 ```
 
+## GitHub Pages (работа прямо в браузере)
+
+Проект также собирается как статический сайт для **GitHub Pages** (без локального сервера и Node.js):
+
+- Настройки, правила, пины и пороги сохраняются в `localStorage` браузера.
+- Актуальные цены рынка и каталог предметов обновляются каждый час через GitHub Actions (`.github/workflows/deploy-pages.yml`).
+- Генерация `.filter` выполняется прямо в браузере — кнопка **Скачать .filter** отдаёт готовый файл для копирования в `Documents\My Games\Path of Exile 2\`.
+- Для переноса между браузерами или компьютерами используйте **Настройки → Резервная копия настроек (.json)** (**Экспортировать / Импортировать**).
+
+Включить хостинг: в репозитории на GitHub откройте **Settings → Pages → Source: GitHub Actions** и отправьте изменения в `main`.
+
+Локальная сборка версии для Pages:
+
+```powershell
+npm run pages:data
+npm run build:pages
+```
+
 ## Подключение фильтра в Path of Exile 2
 
 1. По умолчанию файл сохраняется в `Documents\My Games\Path of Exile 2\PoE2MarketSync.filter` (и дублируется в локальную папку `output/`).

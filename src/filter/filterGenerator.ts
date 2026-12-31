@@ -12,7 +12,7 @@ import type {
   TierId,
   UniqueBaseGroup
 } from '../config/types.js';
-import { createCurrencyHighlightTier, createDefaultGearRules } from '../config/defaults.js';
+import { createCurrencyHighlightTier, createDefaultGearRules } from '../config/sharedDefaults.js';
 import { validateFilterText } from './filterValidator.js';
 import { ALL_GEAR_BASES_BY_TIER } from './gearBaseTiersData.js';
 import { resolveEffectiveBaseLists } from './goodGearBases.js';

@@ -8,6 +8,8 @@
     "dev:web": "vite",
     "build:server": "tsc -p tsconfig.json",
     "build:web": "vite build",
+    "build:pages": "node scripts/build-pages.mjs",
+    "pages:data": "tsx scripts/export-pages-data.ts",
     "build": "npm run build:server && npm run build:web",
     "start": "node dist/index.js",
     "sync": "node dist/cli.js sync",

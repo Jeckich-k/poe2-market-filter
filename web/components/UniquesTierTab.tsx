@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
   X
 } from 'lucide-react';
+import { runtime } from '../services/runtime';
 import type {
   CustomItemStyle,
   ExchangeRates,
@@ -190,9 +191,7 @@ export const UniquesTierTab: React.FC<Props> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/market?limit=2000&category=uniques&tier=all&ruleFilter=all');
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось загрузить уники');
+      const data = await runtime.getMarket({ limit: 2000, category: 'uniques', tier: 'all', ruleFilter: 'all' });
       setItems(data.items ?? []);
       if (data.orbIcons) setOrbIcons(data.orbIcons);
     } catch (err) {

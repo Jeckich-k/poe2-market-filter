@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Eye, FlaskConical, HelpCircle, Pencil, Save, Search, ShieldCheck, X } from 'lucide-react';
+import { runtime } from '../services/runtime';
 import type {
   ChanceBasesHighlightConfig,
   CraftingHighlightConfig,
@@ -658,8 +659,8 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   useEffect(() => {
     if (!normalPickerOpen || normalCatalog.length > 0) return;
-    void fetch('/api/catalog/bases?group=all&limit=1200')
-      .then((r) => r.json())
+    void runtime
+      .getCatalogBases({ group: 'all', limit: 1200 })
       .then((data) => {
         const list = (data.items ?? []).map((x: { baseType: string; ruName?: string; group: string }) => ({
           baseType: x.baseType,

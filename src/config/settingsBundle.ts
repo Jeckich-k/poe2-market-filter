@@ -1,4 +1,9 @@
-import { createDefaultGearRules, createDefaultLevelStages, createDefaultStylePresets } from './defaults.js';
+import {
+  createDefaultGearRules,
+  createDefaultGearTiers,
+  createDefaultLevelStages,
+  createDefaultStylePresets
+} from './sharedDefaults.js';
 import type {
   AppConfig,
   BaseListCategory,
@@ -7,6 +12,7 @@ import type {
   FilterGroupKey,
   FilterSettings,
   GearRulesSettings,
+  GearTierConfig,
   GroupRule,
   ItemOverrideRule,
   LevelStageRule,
@@ -14,11 +20,24 @@ import type {
   StrictnessPreset,
   StylePreset,
   TierConfig,
-  TierId
+  TierId,
+  TierListStylesConfig
 } from './types.js';
 
 export const SETTINGS_BUNDLE_FORMAT = 'poe2-market-filter-settings' as const;
 export const SETTINGS_BUNDLE_VERSION = 1;
+
+export const SHAREABLE_UI_STORAGE_KEYS = [
+  'poe2_unique_tier_pins_v1',
+  'poe2_unique_tier_styles_v1',
+  'poe2_unique_thresholds_v1',
+  'poe2_chance_base_pins_v1',
+  'poe2_items_tab_pins_v1',
+  'poe2_items_tab_mode_v1',
+  'poe2_mod_tier_pins_v1'
+] as const;
+
+export type ShareableUiState = Partial<Record<(typeof SHAREABLE_UI_STORAGE_KEYS)[number], unknown>>;
 
 export type ShareableFilterSettings = Omit<FilterSettings, 'outputDirectory' | 'patchSourcePath' | 'mode'>;
 
@@ -28,6 +47,7 @@ export interface ExportedSettingsBundle {
   exportedAt: string;
   league?: string;
   filter: ShareableFilterSettings;
+  uiState?: ShareableUiState;
 }
 
 export type SettingsImportMode = 'replace' | 'merge';
@@ -46,11 +66,13 @@ export interface SettingsBundleSummary {
   stylePresetsCount: number;
   baseListOverridesCount: number;
   hasGearRules: boolean;
+  uiStateKeysCount?: number;
 }
 
 export interface NormalizedSettingsImport {
   league?: string;
   filter: Partial<ShareableFilterSettings>;
+  uiState?: ShareableUiState;
 }
 
 const VALID_STRICTNESS = new Set<StrictnessPreset>(['soft', 'semi-strict', 'strict', 'very-strict']);
@@ -84,7 +106,11 @@ export function buildSettingsExportFilename(filterName?: string, now = new Date(
  * Builds a portable JSON bundle safe to share with other users.
  * Machine-specific paths, secrets (poeSessId), port, and local runtime flags are intentionally omitted.
  */
-export function buildExportBundle(config: AppConfig, now = new Date()): ExportedSettingsBundle {
+export function buildExportBundle(
+  config: AppConfig,
+  now = new Date(),
+  uiState?: ShareableUiState
+): ExportedSettingsBundle {
   const {
     outputDirectory: _outDir,
     patchSourcePath: _patchPath,
@@ -92,13 +118,27 @@ export function buildExportBundle(config: AppConfig, now = new Date()): Exported
     ...shareableFilter
   } = deepClone(config.filter);
 
+  const sanitizedUi = sanitizeUiState(uiState);
+
   return {
     format: SETTINGS_BUNDLE_FORMAT,
     version: SETTINGS_BUNDLE_VERSION,
     exportedAt: now.toISOString(),
     league: config.league,
-    filter: shareableFilter
+    filter: shareableFilter,
+    ...(sanitizedUi && Object.keys(sanitizedUi).length > 0 ? { uiState: sanitizedUi } : {})
   };
+}
+
+function sanitizeUiState(value: unknown): ShareableUiState | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const allowed = new Set<string>(SHAREABLE_UI_STORAGE_KEYS);
+  const out: ShareableUiState = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (!allowed.has(k) || v === undefined) continue;
+    out[k as keyof ShareableUiState] = deepClone(v);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function sanitizeThreshold(value: unknown): { value: number; unit: PriceUnit } | undefined {
@@ -214,6 +254,12 @@ export function parseSettingsBundle(raw: unknown): {
   if (typeof rawFilter.appendDateTime === 'boolean') {
     filter.appendDateTime = rawFilter.appendDateTime;
   }
+  if (typeof rawFilter.useTierListMode === 'boolean') {
+    filter.useTierListMode = rawFilter.useTierListMode;
+  }
+  if (typeof rawFilter.classicHighlightTheme === 'boolean') {
+    filter.classicHighlightTheme = rawFilter.classicHighlightTheme;
+  }
   if (typeof rawFilter.strictness === 'string' && VALID_STRICTNESS.has(rawFilter.strictness as StrictnessPreset)) {
     filter.strictness = rawFilter.strictness as StrictnessPreset;
   }
@@ -303,6 +349,20 @@ export function parseSettingsBundle(raw: unknown): {
     filter.gearRules = deepClone(rawFilter.gearRules) as unknown as GearRulesSettings;
   }
 
+  if (rawFilter.gearTiers !== undefined) {
+    if (!Array.isArray(rawFilter.gearTiers)) {
+      throw new Error('Поле "filter.gearTiers" должно быть массивом.');
+    }
+    filter.gearTiers = deepClone(rawFilter.gearTiers.filter(isPlainObject)) as unknown as GearTierConfig[];
+  }
+
+  if (rawFilter.tierListStyles !== undefined) {
+    if (!isPlainObject(rawFilter.tierListStyles)) {
+      throw new Error('Поле "filter.tierListStyles" должно быть объектом.');
+    }
+    filter.tierListStyles = deepClone(rawFilter.tierListStyles) as unknown as TierListStylesConfig;
+  }
+
   if (rawFilter.baseLists !== undefined) {
     if (!isPlainObject(rawFilter.baseLists)) {
       throw new Error('Поле "filter.baseLists" должно быть объектом.');
@@ -315,6 +375,7 @@ export function parseSettingsBundle(raw: unknown): {
   }
 
   const league = typeof raw.league === 'string' && raw.league.trim() ? raw.league.trim() : undefined;
+  const uiState = sanitizeUiState(raw.uiState);
 
   const summary: SettingsBundleSummary = {
     sourceFormat,
@@ -330,11 +391,12 @@ export function parseSettingsBundle(raw: unknown): {
     stylePresetsCount: filter.stylePresets?.length ?? 0,
     baseListOverridesCount: countBaseListOverrides(filter.baseLists),
     hasGearRules: Boolean(filter.gearRules),
+    uiStateKeysCount: uiState ? Object.keys(uiState).length : 0
     // Note: poeSessId, outputDirectory, patchSourcePath, port, mode are never imported.
   };
 
   return {
-    bundle: { league, filter },
+    bundle: { league, filter, ...(uiState ? { uiState } : {}) },
     summary
   };
 }
@@ -438,6 +500,20 @@ export function applySettingsImport(
           ...deepClone(incoming.gearRules)
         }
       : (current.filter.gearRules ?? createDefaultGearRules()),
+    gearTiers:
+      incoming.gearTiers && incoming.gearTiers.length > 0
+        ? deepClone(incoming.gearTiers)
+        : current.filter.gearTiers && current.filter.gearTiers.length > 0
+          ? current.filter.gearTiers
+          : createDefaultGearTiers(),
+    tierListStyles: incoming.tierListStyles
+      ? isReplace
+        ? deepClone(incoming.tierListStyles)
+        : {
+            ...(current.filter.tierListStyles ?? {}),
+            ...deepClone(incoming.tierListStyles)
+          }
+      : current.filter.tierListStyles,
     groupRules: isReplace
       ? deepClone(incoming.groupRules ?? {})
       : {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
+import { runtime } from '../services/runtime';
 import type {
   CustomBaseLists,
   GearRulesSettings,
@@ -74,8 +75,8 @@ export const BasesTab: React.FC<Props> = ({
   }, [config]);
 
   useEffect(() => {
-    void fetch('/api/catalog/bases')
-      .then((r) => r.json())
+    void runtime
+      .getCatalogBases()
       .then((d) => {
         setCatalogBases(d.bases ?? []);
         setRuBaseNames(d.ruNames ?? {});

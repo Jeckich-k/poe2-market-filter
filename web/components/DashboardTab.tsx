@@ -11,7 +11,9 @@ interface Props {
   nextAutoSyncAt: string | null;
   lastAutoSyncError: string | null;
   busy: boolean;
+  isStaticMode?: boolean;
   onSyncAll: () => Promise<void>;
+  onGenerateFilter: () => Promise<void>;
   onSaveConfig: (patch: Record<string, unknown>) => Promise<void>;
   onOpenFilterTab: () => void;
   onExportSettings: () => Promise<void>;
@@ -35,7 +37,9 @@ export const DashboardTab: React.FC<Props> = ({
   nextAutoSyncAt,
   lastAutoSyncError,
   busy,
+  isStaticMode = false,
   onSyncAll,
+  onGenerateFilter,
   onSaveConfig,
   onOpenFilterTab,
   onExportSettings,
@@ -150,7 +154,7 @@ export const DashboardTab: React.FC<Props> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <GithubUpdate busy={busy} />
+      {!isStaticMode && <GithubUpdate busy={busy} />}
 
       <div className="grid-4">
         <div className="kpi-card accent-gold">
@@ -305,7 +309,7 @@ export const DashboardTab: React.FC<Props> = ({
               </div>
 
               <div className="muted" style={{ marginBottom: 6 }}>
-                Файлы `.filter` обновлены:
+                {isStaticMode ? 'Последний скачанный файл:' : 'Файлы `.filter` обновлены:'}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {lastFilterResult.writtenPaths.map((p) => (
@@ -318,27 +322,53 @@ export const DashboardTab: React.FC<Props> = ({
           )}
 
           <div className="alert info" style={{ marginBottom: 14 }}>
-            В клиенте PoE 2 открой{' '}
-            <strong>
-              Options → Game → Item Filter → {config.filter.filterName}
-              {(config.filter.appendDateTime ?? true) ? '_ГГГГ-ММ-ДД_ЧЧ-ММ' : ''}
-            </strong>{' '}
-            и нажимай <strong>Reload</strong> после обновления цен.
+            {isStaticMode ? (
+              <>
+                Настройки хранятся локально в этом браузере. Нажми <strong>Скачать .filter</strong>,
+                положи файл в <strong>Documents\My Games\Path of Exile 2\</strong> и выбери его в игре:{' '}
+                <strong>Options → Game → Item Filter</strong>.
+              </>
+            ) : (
+              <>
+                В клиенте PoE 2 открой{' '}
+                <strong>
+                  Options → Game → Item Filter → {config.filter.filterName}
+                  {(config.filter.appendDateTime ?? true) ? '_ГГГГ-ММ-ДД_ЧЧ-ММ' : ''}
+                </strong>{' '}
+                и нажимай <strong>Reload</strong> после обновления цен.
+              </>
+            )}
           </div>
 
-          <button className="btn primary" disabled={busy} onClick={() => void onSyncAll()}>
-            <RefreshCw size={15} className={busy ? 'spin' : ''} />
-            {busy ? 'Синхронизация...' : 'Синхронизировать рынок и обновить .filter'}
-          </button>
+          <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {isStaticMode && (
+              <button className="btn primary" disabled={busy} onClick={() => void onGenerateFilter()}>
+                <Download size={15} />
+                Скачать .filter
+              </button>
+            )}
+            <button
+              className={isStaticMode ? 'btn' : 'btn primary'}
+              disabled={busy}
+              onClick={() => void onSyncAll()}
+            >
+              <RefreshCw size={15} className={busy ? 'spin' : ''} />
+              {busy
+                ? 'Синхронизация...'
+                : isStaticMode
+                  ? 'Обновить цены'
+                  : 'Синхронизировать рынок и обновить .filter'}
+            </button>
+          </div>
         </div>
 
         <form className="card" onSubmit={(e) => void handleSave(e)}>
           <h2>
             <Settings size={18} color="#e0ad48" />
-            Настройки интеграции и фона
+            {isStaticMode ? 'Параметры фильтра и файла' : 'Настройки интеграции и фона'}
           </h2>
 
-          <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <div className="grid-2" style={{ gridTemplateColumns: isStaticMode ? '1fr' : '1fr 1fr', gap: 12 }}>
             <label className="field">
               Название `.filter` файла
               <input
@@ -348,16 +378,18 @@ export const DashboardTab: React.FC<Props> = ({
               />
             </label>
 
-            <label className="field">
-              Автообновление (минут)
-              <input
-                type="number"
-                min={0}
-                max={1440}
-                value={autoSyncMinutes}
-                onChange={(e) => setAutoSyncMinutes(Number(e.target.value) || 0)}
-              />
-            </label>
+            {!isStaticMode && (
+              <label className="field">
+                Автообновление (минут)
+                <input
+                  type="number"
+                  min={0}
+                  max={1440}
+                  value={autoSyncMinutes}
+                  onChange={(e) => setAutoSyncMinutes(Number(e.target.value) || 0)}
+                />
+              </label>
+            )}
           </div>
 
           <div
@@ -395,67 +427,79 @@ export const DashboardTab: React.FC<Props> = ({
             </span>
           </div>
 
-          <label className="field">
-            Папка фильтров PoE 2
-            <input
-              value={outputDirectory}
-              onChange={(e) => setOutputDirectory(e.target.value)}
-              placeholder="C:\Users\...\Documents\My Games\Path of Exile 2"
-            />
-          </label>
+          {!isStaticMode && (
+            <>
+              <label className="field">
+                Папка фильтров PoE 2
+                <input
+                  value={outputDirectory}
+                  onChange={(e) => setOutputDirectory(e.target.value)}
+                  placeholder="C:\Users\...\Documents\My Games\Path of Exile 2"
+                />
+              </label>
 
-          <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <label className="field">
-              Режим генерации
-              <select value={mode} onChange={(e) => setMode(e.target.value as 'standalone' | 'patch')}>
-                <option value="standalone">Автономный .filter</option>
-                <option value="patch">Поверх NeverSink / своего (.bak)</option>
-              </select>
-            </label>
+              <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <label className="field">
+                  Режим генерации
+                  <select value={mode} onChange={(e) => setMode(e.target.value as 'standalone' | 'patch')}>
+                    <option value="standalone">Автономный .filter</option>
+                    <option value="patch">Поверх NeverSink / своего (.bak)</option>
+                  </select>
+                </label>
 
-            <label className="field">
-              Мониторинг буфера (`Ctrl+C`)
-              <select
-                value={clipboardWatcherEnabled ? 'on' : 'off'}
-                onChange={(e) => setClipboardWatcherEnabled(e.target.value === 'on')}
-              >
-                <option value="on">Включён ({watcherRunning ? 'активен' : 'запуск...'})</option>
-                <option value="off">Отключён</option>
-              </select>
-            </label>
-          </div>
+                <label className="field">
+                  Мониторинг буфера (`Ctrl+C`)
+                  <select
+                    value={clipboardWatcherEnabled ? 'on' : 'off'}
+                    onChange={(e) => setClipboardWatcherEnabled(e.target.value === 'on')}
+                  >
+                    <option value="on">Включён ({watcherRunning ? 'активен' : 'запуск...'})</option>
+                    <option value="off">Отключён</option>
+                  </select>
+                </label>
+              </div>
 
-          {mode === 'patch' && (
-            <label className="field">
-              Путь к исходному `.filter` файлу
-              <input
-                value={patchSourcePath}
-                onChange={(e) => setPatchSourcePath(e.target.value)}
-                placeholder="C:\Users\...\Documents\My Games\Path of Exile 2\NeverSink.filter"
-              />
-            </label>
+              {mode === 'patch' && (
+                <label className="field">
+                  Путь к исходному `.filter` файлу
+                  <input
+                    value={patchSourcePath}
+                    onChange={(e) => setPatchSourcePath(e.target.value)}
+                    placeholder="C:\Users\...\Documents\My Games\Path of Exile 2\NeverSink.filter"
+                  />
+                </label>
+              )}
+
+              <label className="field">
+                Опциональный POESESSID (для прямых запросов к Trade2 API)
+                <input
+                  type="password"
+                  value={poeSessIdInput}
+                  onChange={(e) => setPoeSessIdInput(e.target.value)}
+                  placeholder={
+                    config.hasPoeSessId
+                      ? 'Сохранён локально (оставь пустым, чтобы не менять)'
+                      : 'Не задан (открытие ссылок Trade2 работает и без него)'
+                  }
+                />
+              </label>
+            </>
           )}
 
-          <label className="field">
-            Опциональный POESESSID (для прямых запросов к Trade2 API)
-            <input
-              type="password"
-              value={poeSessIdInput}
-              onChange={(e) => setPoeSessIdInput(e.target.value)}
-              placeholder={
-                config.hasPoeSessId
-                  ? 'Сохранён локально (оставь пустым, чтобы не менять)'
-                  : 'Не задан (открытие ссылок Trade2 работает и без него)'
-              }
-            />
-          </label>
+          {isStaticMode && (
+            <p className="muted" style={{ marginTop: 0, marginBottom: 12, fontSize: '0.82rem' }}>
+              Все изменения сохраняются автоматически в <code>localStorage</code> вашего браузера.
+              Чтобы перенести их на другой компьютер или браузер, используйте блок «Резервная копия
+              настроек (.json)» ниже.
+            </p>
+          )}
 
           <div className="row-actions">
             <button type="submit" className="btn primary" disabled={busy}>
               <Save size={15} />
               Сохранить настройки
             </button>
-            {config.hasPoeSessId && (
+            {!isStaticMode && config.hasPoeSessId && (
               <button
                 type="button"
                 className="btn"
@@ -544,11 +588,11 @@ export const DashboardTab: React.FC<Props> = ({
       <div className="card">
         <h2 style={{ marginBottom: 4 }}>
           <FileJson size={18} color="#e0ad48" />
-          Настройки фильтра (.json)
+          Резервная копия настроек (.json)
         </h2>
         <p className="muted" style={{ marginTop: 0, marginBottom: 14 }}>
-          Правила, тиры, пороги цен, цвета, пресеты стилей и списки баз.
-          Локальные пути и <code>POESESSID</code> не передаются и не затираются.
+          Сохраняет правила, тиры, пороги цен, цвета, пресеты стилей, списки баз и все пины в один файл.
+          Удобно для переноса при смене браузера или компьютера. Локальные пути и <code>POESESSID</code> не передаются.
         </p>
         <div className="row-actions">
           <button

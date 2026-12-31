@@ -8,6 +8,7 @@ import { ScoutMarketTab } from './components/ScoutMarketTab';
 import { SettingsShareModal } from './components/SettingsShareModal';
 import { TierListTab } from './components/TierListTab';
 import { UniquesTierTab } from './components/UniquesTierTab';
+import { runtime } from './services/runtime';
 import type {
   ItemLanguage,
   ItemOverrideRule,
@@ -35,28 +36,36 @@ export const App: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{ kind: 'info' | 'error'; text: string } | null>(null);
   const [marketRefreshToken, setMarketRefreshToken] = useState(0);
+  const [uiReloadKey, setUiReloadKey] = useState(0);
   const [shareModalOpen, setShareModalOpen] = useState(false);
 
   const loadState = useCallback(async () => {
-    const res = await fetch('/api/state');
-    const data = await res.json();
-    setConfig(data.config);
-    setWatcherRunning(Boolean(data.watcherRunning));
-    setNextAutoSyncAt(data.nextAutoSyncAt ?? null);
-    setLastAutoSyncError(data.lastAutoSyncError ?? null);
-    setSnapshotSummary(data.snapshotSummary ?? null);
-    setLastFilterResult(data.lastFilterResult ?? null);
+    try {
+      const data = await runtime.getState();
+      setConfig(data.config);
+      setWatcherRunning(Boolean(data.watcherRunning));
+      setNextAutoSyncAt(data.nextAutoSyncAt ?? null);
+      setLastAutoSyncError(data.lastAutoSyncError ?? null);
+      setSnapshotSummary(data.snapshotSummary ?? null);
+      setLastFilterResult(data.lastFilterResult ?? null);
+    } catch (err) {
+      setBanner({
+        kind: 'error',
+        text: err instanceof Error ? err.message : String(err)
+      });
+    }
   }, []);
 
   useEffect(() => {
     void loadState();
-    void fetch('/api/leagues')
-      .then((r) => r.json())
-      .then((d) => setLeagues(d.leagues ?? []))
+    void runtime
+      .getLeagues()
+      .then((list) => setLeagues(list))
       .catch(() => {});
   }, [loadState]);
 
   useEffect(() => {
+    if (runtime.isStatic) return;
     const events = new EventSource('/api/events');
     events.addEventListener('connected', () => setSseConnected(true));
     events.addEventListener('market-synced', (ev) => {
@@ -90,19 +99,15 @@ export const App: React.FC = () => {
     setBusy(true);
     setBanner(null);
     try {
-      const res = await fetch('/api/market/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ forceRefresh: true, generateFilter: true })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Sync failed');
+      const data = await runtime.syncMarket({ downloadFilter: false });
       setSnapshotSummary(data.snapshotSummary ?? null);
       setLastFilterResult(data.filterResult ?? null);
       setMarketRefreshToken((n) => n + 1);
       setBanner({
         kind: 'info',
-        text: `Рынок синхронизирован (${data.snapshotSummary?.itemCount ?? 0} предметов) и .filter обновлён!`
+        text: runtime.isStatic
+          ? `Рынок обновлён (${data.snapshotSummary?.itemCount ?? 0} предметов). Чтобы сохранить изменения в игру, нажмите «Скачать .filter».`
+          : `Рынок синхронизирован (${data.snapshotSummary?.itemCount ?? 0} предметов) и .filter обновлён!`
       });
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
@@ -115,17 +120,14 @@ export const App: React.FC = () => {
     setBusy(true);
     setBanner(null);
     try {
-      const res = await fetch('/api/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to update config');
+      const data = await runtime.saveConfig(patch);
       setConfig(data.config);
       setWatcherRunning(Boolean(data.watcherRunning));
       await loadState();
-      setBanner({ kind: 'info', text: 'Настройки сохранены.' });
+      setBanner({
+        kind: 'info',
+        text: runtime.isStatic ? 'Настройки сохранены в браузере.' : 'Настройки сохранены.'
+      });
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -136,14 +138,11 @@ export const App: React.FC = () => {
   const handleApplyPreset = async (strictness: StrictnessPreset) => {
     setBusy(true);
     try {
-      const res = await fetch('/api/config/preset', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ strictness })
-      });
-      const data = await res.json();
+      const data = await runtime.applyPreset(strictness);
       if (data.config) setConfig(data.config);
       setBanner({ kind: 'info', text: `Применён пресет строгости: ${strictness}` });
+    } catch (err) {
+      setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setBusy(false);
     }
@@ -153,16 +152,14 @@ export const App: React.FC = () => {
     setBusy(true);
     setBanner(null);
     try {
-      const res = await fetch('/api/config/default-highlights', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Не удалось применить дефолтную подсветку');
+      const data = await runtime.applyDefaultHighlights();
       if (data.config) setConfig(data.config);
       if (data.filterResult) setLastFilterResult(data.filterResult);
       setMarketRefreshToken((n) => n + 1);
       setBanner({
         kind: 'info',
         text: data.filterResult
-          ? `Применена классическая подсветка (валюта, уники и базы Normal/Magic/Rare). .filter обновлён (${data.filterResult.stats.blockCount} блоков).`
+          ? `Применена классическая подсветка (валюта, уники и базы Normal/Magic/Rare). (${data.filterResult.stats.blockCount} блоков).`
           : 'Применена классическая подсветка (валюта, уники и базы Normal/Magic/Rare).'
       });
     } catch (err) {
@@ -176,13 +173,14 @@ export const App: React.FC = () => {
     setBusy(true);
     setBanner(null);
     try {
-      const res = await fetch('/api/filter/generate', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Filter generation failed');
+      const data = await runtime.generateFilter({ download: runtime.isStatic });
       setLastFilterResult(data.filterResult);
+      const fileLabel = data.filterResult.writtenPaths[0] ?? 'PoE2MarketSync.filter';
       setBanner({
         kind: 'info',
-        text: `.filter обновлён (${data.filterResult.stats.blockCount} блоков). Нажми Reload в PoE 2.`
+        text: runtime.isStatic
+          ? `Файл ${fileLabel} скачан (${data.filterResult.stats.blockCount} блоков). Положите его в Documents\\My Games\\Path of Exile 2 и нажмите Reload в игре.`
+          : `.filter обновлён (${data.filterResult.stats.blockCount} блоков). Нажми Reload в PoE 2.`
       });
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
@@ -199,19 +197,15 @@ export const App: React.FC = () => {
     setBusy(true);
     setBanner(null);
     try {
-      const res = await fetch('/api/filter/item-rule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rule, remove, applyNow })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to save item rule');
+      const data = await runtime.saveItemRule(rule, remove, applyNow);
       setConfig(data.config);
       if (data.filterResult) {
         setLastFilterResult(data.filterResult);
         setBanner({
           kind: 'info',
-          text: `Правило для "${rule.name}" сохранено и записано в .filter.`
+          text: runtime.isStatic
+            ? `Правило для "${rule.name}" сохранено в браузере.`
+            : `Правило для "${rule.name}" сохранено и записано в .filter.`
         });
       }
     } catch (err) {
@@ -239,23 +233,10 @@ export const App: React.FC = () => {
     setBusy(true);
     setBanner(null);
     try {
-      const res = await fetch('/api/config/export');
-      if (!res.ok) throw new Error('Не удалось экспортировать настройки');
-      const disposition = res.headers.get('Content-Disposition') ?? '';
-      const match = /filename="([^"]+)"/.exec(disposition);
-      const filename = match?.[1] || 'poe2-filter-settings.json';
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      const filename = await runtime.exportSettings();
       setBanner({
         kind: 'info',
-        text: `Файл настроек скачан: ${filename}. Его можно отправить другому человеку.`
+        text: `Файл настроек скачан: ${filename}. Его можно загрузить в другом браузере или на другом компьютере.`
       });
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
@@ -272,22 +253,21 @@ export const App: React.FC = () => {
     setBusy(true);
     setBanner(null);
     try {
-      const res = await fetch('/api/config/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data, mode, applyLeague })
-      });
-      const payload = await res.json();
-      if (!res.ok) throw new Error(payload.error || 'Не удалось импортировать настройки');
+      const payload = await runtime.importSettings(data, mode, applyLeague);
       setConfig(payload.config);
       if (payload.filterResult) {
         setLastFilterResult(payload.filterResult);
+      }
+      if (payload.uiStateApplied) {
+        setUiReloadKey((k) => k + 1);
       }
       setMarketRefreshToken((n) => n + 1);
       await loadState();
       const modeLabel = mode === 'merge' ? 'объединены' : 'применены';
       const filterNote = payload.filterResult
-        ? ` .filter обновлён (${payload.filterResult.stats.blockCount} блоков).`
+        ? runtime.isStatic
+          ? ` Готово блоков: ${payload.filterResult.stats.blockCount}. Нажмите «Скачать .filter», чтобы сохранить файл для игры.`
+          : ` .filter обновлён (${payload.filterResult.stats.blockCount} блоков).`
         : ' Нажми «Обновить цены», чтобы загрузить цены и собрать .filter.';
       setBanner({
         kind: 'info',
@@ -397,12 +377,14 @@ export const App: React.FC = () => {
             Mods
           </button>
 
-          <span
-            className={`scout-status-dot ${watcherRunning && sseConnected ? 'ok' : 'warn'}`}
-            title={watcherRunning ? 'Ctrl+C Буфер активен' : 'Буфер выключен'}
-          >
-            <Activity size={13} />
-          </span>
+          {!runtime.isStatic && (
+            <span
+              className={`scout-status-dot ${watcherRunning && sseConnected ? 'ok' : 'warn'}`}
+              title={watcherRunning ? 'Ctrl+C Буфер активен' : 'Буфер выключен'}
+            >
+              <Activity size={13} />
+            </span>
+          )}
 
           <button className="btn primary sm" disabled={busy} onClick={() => void handleSyncAll()}>
             <RefreshCw size={13} className={busy ? 'spin' : ''} />
@@ -423,7 +405,9 @@ export const App: React.FC = () => {
           nextAutoSyncAt={nextAutoSyncAt}
           lastAutoSyncError={lastAutoSyncError}
           busy={busy}
+          isStaticMode={runtime.isStatic}
           onSyncAll={handleSyncAll}
+          onGenerateFilter={handleGenerateFilter}
           onSaveConfig={handleSaveConfig}
           onOpenFilterTab={() => setTab('tier-list')}
           onExportSettings={handleExportSettings}
@@ -440,6 +424,7 @@ export const App: React.FC = () => {
 
       {tab === 'tier-list' && (
         <TierListTab
+          key={`tiers-${uiReloadKey}`}
           league={config.league}
           config={config}
           itemLang={itemLang}
@@ -459,6 +444,7 @@ export const App: React.FC = () => {
 
       {tab === 'uniques' && (
         <UniquesTierTab
+          key={`uniques-${uiReloadKey}`}
           league={config.league}
           config={config}
           rates={snapshotSummary?.rates ?? null}
@@ -473,6 +459,7 @@ export const App: React.FC = () => {
 
       {tab === 'chance-bases' && (
         <ChanceBasesTab
+          key={`chance-${uiReloadKey}`}
           league={config.league}
           config={config}
           refreshToken={marketRefreshToken}
@@ -485,6 +472,7 @@ export const App: React.FC = () => {
 
       {tab === 'items' && (
         <ItemsTierTab
+          key={`items-${uiReloadKey}`}
           config={config}
           busy={busy}
           onSaveConfig={handleSaveConfig}
@@ -493,7 +481,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {tab === 'mods' && <ModsTierTab />}
+      {tab === 'mods' && <ModsTierTab key={`mods-${uiReloadKey}`} />}
       </main>
 
       <SettingsShareModal

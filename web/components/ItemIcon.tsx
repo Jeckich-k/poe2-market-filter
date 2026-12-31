@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { IS_STATIC_MODE } from '../services/runtime';
 
 interface Props {
   src?: string | null;
@@ -13,7 +14,7 @@ function buildProxyUrl(url: string): string {
 }
 
 function isProxiedHost(url: string): boolean {
-  return /^https:\/\/(assets\.poe\.ninja|web\.poecdn\.com)\//i.test(url);
+  return !IS_STATIC_MODE && /^https:\/\/(assets\.poe\.ninja|web\.poecdn\.com)\//i.test(url);
 }
 
 /**

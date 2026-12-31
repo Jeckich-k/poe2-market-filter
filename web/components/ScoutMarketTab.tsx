@@ -15,6 +15,7 @@ import {
   Swords,
   X
 } from 'lucide-react';
+import { runtime } from '../services/runtime';
 import type { ExchangeRates, MarketItemRow, PriceUnit } from '../types';
 import { ItemIcon } from './ItemIcon';
 
@@ -427,11 +428,8 @@ export const ScoutMarketTab: React.FC<Props> = ({
     setLoading(true);
     setError(null);
 
-    fetch('/api/market?category=all&limit=2000', { signal: controller.signal })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
+    runtime
+      .getMarket({ category: 'all', limit: 2000, signal: controller.signal })
       .then((data) => {
         if (!active) return;
         setAllItems(data.items ?? []);

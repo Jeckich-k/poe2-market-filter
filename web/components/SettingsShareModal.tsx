@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Download, FileJson, ShieldCheck, Upload, X } from 'lucide-react';
+import { runtime } from '../services/runtime';
 import type { SettingsBundleSummary, SettingsImportMode } from '../types';
 
 interface Props {
@@ -90,19 +91,11 @@ export const SettingsShareModal: React.FC<Props> = ({
         throw new Error('Файл не является корректным JSON.');
       }
 
-      const res = await fetch('/api/config/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: json, dryRun: true })
-      });
-      const payload = await res.json();
-      if (!res.ok) {
-        throw new Error(payload.error || 'Не удалось проверить файл настроек.');
-      }
+      const nextSummary = await runtime.inspectSettingsBundle(json);
 
       setParsedData(json);
-      setSummary(payload.summary as SettingsBundleSummary);
-      setApplyLeague(Boolean(payload.summary?.league && payload.summary.league !== currentLeague));
+      setSummary(nextSummary);
+      setApplyLeague(Boolean(nextSummary?.league && nextSummary.league !== currentLeague));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -167,9 +160,8 @@ export const SettingsShareModal: React.FC<Props> = ({
         </div>
 
         <p className="muted" style={{ margin: 0 }}>
-          Выбери файл настроек <span className="mono">.json</span>, чтобы применить правила фильтра,
-          тиры, пороги, пресеты стилей и списки баз. После применения файл{' '}
-          <span className="mono">.filter</span> обновится автоматически.
+          Выбери файл настроек <span className="mono">.json</span>, чтобы восстановить правила фильтра,
+          тиры, пороги, пресеты стилей, списки баз и пины при смене браузера или компьютера.
         </p>
 
         <input
@@ -256,6 +248,12 @@ export const SettingsShareModal: React.FC<Props> = ({
                     {summary.stylePresetsCount} / {summary.baseListOverridesCount}
                   </strong>
                 </div>
+                {(summary.uiStateKeysCount ?? 0) > 0 && (
+                  <div className="import-stat-item">
+                    <span className="muted">Пины и настройки вкладок</span>
+                    <strong className="tabular">{summary.uiStateKeysCount}</strong>
+                  </div>
+                )}
               </div>
 
               {summary.league && (
