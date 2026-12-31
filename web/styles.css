@@ -61,6 +61,14 @@ body {
 }
 
 /* POE2 Scout style Top Navbar */
+.sticky-top-stack {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+}
+
 .scout-navbar {
   display: flex;
   flex-wrap: wrap;
@@ -71,9 +79,54 @@ body {
   min-height: 52px;
   background: #0a0b0f;
   border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
-  z-index: 40;
+}
+
+.sticky-unsaved-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 24px;
+  background: linear-gradient(90deg, rgba(66, 46, 12, 0.96), rgba(34, 26, 10, 0.96));
+  border-bottom: 1px solid rgba(240, 196, 94, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
+}
+
+.sticky-unsaved-text {
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: #fde68a;
+}
+
+.sticky-banner.alert {
+  margin: 0;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  padding: 8px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.sticky-banner-close {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  opacity: 0.75;
+  font-size: 1.15rem;
+  line-height: 1;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.sticky-banner-close:hover {
+  opacity: 1;
 }
 
 .scout-nav-left {

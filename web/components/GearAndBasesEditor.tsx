@@ -251,9 +251,6 @@ export const GearAndBasesEditor: React.FC<Props> = ({
               Точная настройка минимального ilvl для каждого типа вещей, качества, сокетов, флаконов, испытаний и шанс-баз.
             </div>
           </div>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void onSaveAndGenerate()}>
-            Применить и записать .filter
-          </button>
         </div>
 
         <div className="sim-bar" style={{ marginBottom: 16 }}>

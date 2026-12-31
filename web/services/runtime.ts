@@ -184,7 +184,7 @@ function buildFilterFilename(filterName: string, appendDateTime?: boolean): stri
   const rawSafeName = (filterName.replace(/[^a-z0-9_ -]/gi, '').trim() || 'PoE2MarketSync')
     .replace(/\.filter$/i, '')
     .replace(/_\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?$/, '');
-  if (appendDateTime === false) return `${rawSafeName}.filter`;
+  if (appendDateTime !== true) return `${rawSafeName}.filter`;
   const d = new Date();
   const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
   return `${rawSafeName}_${stamp}.filter`;

@@ -105,15 +105,6 @@ export const SlotRulesPanel: React.FC<Props> = ({
               Сбросить ({activeCount})
             </button>
           )}
-          <button
-            type="button"
-            className="btn primary sm"
-            disabled={busy}
-            onClick={() => void onSaveAndGenerate()}
-          >
-            <Save size={13} />
-            Применить и записать .filter
-          </button>
         </div>
       </div>
 

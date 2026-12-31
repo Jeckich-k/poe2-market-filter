@@ -1042,6 +1042,9 @@ export const TierListTab: React.FC<Props> = ({
                                   next[idx] = { ...t, minValue: Math.max(0, Number(e.target.value) || 0) };
                                   setDraftTiers(next);
                                 }}
+                                onBlur={() => {
+                                  void onSaveConfig({ filter: { ...config.filter, tiers: draftTiers } });
+                                }}
                               />
                               <select
                                 value={t.unit}
@@ -1049,6 +1052,7 @@ export const TierListTab: React.FC<Props> = ({
                                   const next = [...draftTiers];
                                   next[idx] = { ...t, unit: e.target.value as PriceUnit };
                                   setDraftTiers(next);
+                                  void onSaveConfig({ filter: { ...config.filter, tiers: next } });
                                 }}
                               >
                                 <option value="exalted">Ex</option>
@@ -1073,9 +1077,6 @@ export const TierListTab: React.FC<Props> = ({
                   </div>
 
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
-                    <button type="button" className="btn primary" disabled={busy} onClick={() => void handleSaveThresholds()}>
-                      Сохранить пороги и обновить .filter
-                    </button>
                     <button type="button" className="btn" disabled={busy} onClick={() => void onExportSettings()}>
                       <Download size={14} />
                       Экспорт настроек
@@ -1104,9 +1105,6 @@ export const TierListTab: React.FC<Props> = ({
               {settingsTab === 'code' && (
                 <div className="tl-settings-pane">
                   <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
-                    <button type="button" className="btn primary sm" disabled={busy} onClick={() => void onGenerateFilter()}>
-                      Записать .filter на диск
-                    </button>
                     <button type="button" className="btn sm" disabled={previewLoading} onClick={() => void handleLoadPreview()}>
                       {previewLoading ? 'Обновление...' : 'Обновить превью'}
                     </button>

@@ -109,10 +109,6 @@ export const BasesTab: React.FC<Props> = ({
           <button type="button" className="btn sm" onClick={onOpenMarketBases}>
             Каталог всех баз (с ценами)
           </button>
-          <button type="button" className="btn primary sm" disabled={busy} onClick={() => void handleSaveAndGenerate()}>
-            <Save size={14} />
-            Сохранить и записать .filter
-          </button>
         </div>
       </div>
 

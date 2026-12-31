@@ -1377,10 +1377,6 @@ export const ItemsTierTab: React.FC<Props> = ({
               <List size={13} />
               Топ базы ({effectiveTopBases.allEndgameGear.length})
             </button>
-            <button type="button" className="btn primary sm" disabled={busy} onClick={() => void handleSaveGearAndBases()}>
-              <Save size={13} />
-              Применить к .filter
-            </button>
           </div>
         </div>
 

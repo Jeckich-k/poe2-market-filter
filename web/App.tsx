@@ -136,23 +136,25 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSaveConfig = async (patch: Record<string, unknown>) => {
-    setBusy(true);
-    setBanner(null);
+  const handleSaveConfig = async (
+    patch: Record<string, unknown>,
+    options?: { silent?: boolean }
+  ) => {
+    const silent = Boolean(options?.silent);
+    if (!silent) setBusy(true);
     try {
       const data = await runtime.saveConfig(patch);
       setConfig(data.config);
       setWatcherRunning(Boolean(data.watcherRunning));
       setHasPendingChanges(true);
-      await loadState();
-      setBanner({
-        kind: 'info',
-        text: 'Настройки сохранены. Нажмите «Сохранить фильтр» или «Применить», чтобы обновить .filter для игры.'
-      });
+      if (!silent) {
+        await loadState();
+        setBanner(null);
+      }
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     } finally {
-      setBusy(false);
+      if (!silent) setBusy(false);
     }
   };
 
@@ -162,7 +164,7 @@ export const App: React.FC = () => {
       const data = await runtime.applyPreset(strictness);
       if (data.config) setConfig(data.config);
       setHasPendingChanges(true);
-      setBanner({ kind: 'info', text: `Применён пресет строгости: ${strictness}. Нажмите «Сохранить фильтр», чтобы обновить .filter.` });
+      setBanner(null);
     } catch (err) {
       setBanner({ kind: 'error', text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -216,7 +218,7 @@ export const App: React.FC = () => {
     const data = await runtime.generateFilter({ download: false });
     const filename = data.filterResult.writtenPaths[0] || 'PoE2MarketSync.filter';
     const text = data.filterText ?? '';
-    await writeFilterFileToHandle(handle, filename, text);
+    await writeFilterFileToHandle(handle, filename, text, config?.filter.filterName || filename);
     setLastFilterResult(data.filterResult);
     setHasPendingChanges(false);
     const label = folderLabel || handle.name;
@@ -382,8 +384,8 @@ export const App: React.FC = () => {
           .replace(/_\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?$/, '');
         const d = new Date();
         const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}-${String(d.getMinutes()).padStart(2, '0')}`;
-        const filename = config?.filter.appendDateTime === false ? `${rawSafeName}.filter` : `${rawSafeName}_${stamp}.filter`;
-        await writeFilterFileToHandle(result.handle, filename, preview.filterText);
+        const filename = config?.filter.appendDateTime === true ? `${rawSafeName}_${stamp}.filter` : `${rawSafeName}.filter`;
+        await writeFilterFileToHandle(result.handle, filename, preview.filterText, rawSafeName);
         setBanner({
           kind: 'info',
           text: `Файл «${filename}» сохранён в папку «${result.folderLabel}» (${preview.stats.blockCount} блоков). Нажмите Reload в PoE 2.`
@@ -543,7 +545,8 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-shell">
-      <header className="scout-navbar">
+      <div className="sticky-top-stack">
+        <header className="scout-navbar">
         <div className="scout-nav-left">
           <div className="scout-brand" onClick={() => setTab('tier-list')} role="button" tabIndex={0}>
             <div className="scout-brand-icon">
@@ -655,8 +658,39 @@ export const App: React.FC = () => {
         </nav>
       </header>
 
+      {hasPendingChanges && (
+        <div className="sticky-unsaved-bar" role="status">
+          <span className="sticky-unsaved-text">
+            Есть несохранённые изменения — нажмите «Сохранить фильтр», чтобы обновить файл для игры.
+          </span>
+          <button
+            type="button"
+            className="btn primary sm"
+            disabled={busy}
+            onClick={() => void handleSaveFilterClick()}
+          >
+            <Save size={13} />
+            Сохранить фильтр
+          </button>
+        </div>
+      )}
+
+      {banner && (
+        <div className={`sticky-banner alert ${banner.kind}`}>
+          <span>{banner.text}</span>
+          <button
+            type="button"
+            className="sticky-banner-close"
+            onClick={() => setBanner(null)}
+            aria-label="Закрыть уведомление"
+          >
+            ×
+          </button>
+        </div>
+      )}
+      </div>
+
       <main className="scout-main">
-      {banner && <div className={`alert ${banner.kind}`}>{banner.text}</div>}
 
       {tab === 'dashboard' && (
         <DashboardTab

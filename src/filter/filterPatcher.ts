@@ -61,7 +61,7 @@ export async function generateAndWriteFilter(
   const rawSafeName = (config.filter.filterName.replace(/[^a-z0-9_ -]/gi, '').trim() || 'PoE2MarketSync')
     .replace(/\.filter$/i, '')
     .replace(/_\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?$/, '');
-  const appendDateTime = config.filter.appendDateTime !== false;
+  const appendDateTime = config.filter.appendDateTime === true;
   const stamp = formatLocalDateTimeStamp();
   const fileName = appendDateTime ? `${rawSafeName}_${stamp}.filter` : `${rawSafeName}.filter`;
 
@@ -85,18 +85,14 @@ export async function generateAndWriteFilter(
   }
 
   await fs.mkdir(workspaceOutputDir, { recursive: true });
-  if (appendDateTime) {
-    await cleanupOldDatedFilters(workspaceOutputDir, rawSafeName, fileName);
-  }
+  await cleanupOldDatedFilters(workspaceOutputDir, rawSafeName, fileName);
   await fs.writeFile(workspaceOutputPath, finalText, 'utf8');
 
   const rootOutputPath = path.resolve(process.cwd(), fileName);
   const writtenPaths = [workspaceOutputPath];
 
   if (path.resolve(rootOutputPath) !== path.resolve(workspaceOutputPath)) {
-    if (appendDateTime) {
-      await cleanupOldDatedFilters(process.cwd(), rawSafeName, fileName);
-    }
+    await cleanupOldDatedFilters(process.cwd(), rawSafeName, fileName);
     await fs.writeFile(rootOutputPath, finalText, 'utf8');
     writtenPaths.push(rootOutputPath);
   }
@@ -106,9 +102,7 @@ export async function generateAndWriteFilter(
     path.resolve(targetPath) !== path.resolve(rootOutputPath)
   ) {
     await fs.mkdir(targetDir, { recursive: true });
-    if (appendDateTime) {
-      await cleanupOldDatedFilters(targetDir, rawSafeName, fileName);
-    }
+    await cleanupOldDatedFilters(targetDir, rawSafeName, fileName);
     await fs.writeFile(targetPath, finalText, 'utf8');
     writtenPaths.push(targetPath);
   }

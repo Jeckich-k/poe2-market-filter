@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Coins, Database, Download, EyeOff, FileCode2, FileJson, RefreshCw, Save, Settings, Sparkles, Upload } from 'lucide-react';
 import { GithubUpdate } from './GithubUpdate';
 import { SpecialStylesPanel } from './SpecialStylesPanel';
@@ -15,7 +15,7 @@ interface Props {
   isStaticMode?: boolean;
   onSyncAll: () => Promise<void>;
   onGenerateFilter: () => Promise<void>;
-  onSaveConfig: (patch: Record<string, unknown>) => Promise<void>;
+  onSaveConfig: (patch: Record<string, unknown>, options?: { silent?: boolean }) => Promise<void>;
   onOpenFilterTab: () => void;
   onExportSettings: () => Promise<void>;
   onOpenImportModal: () => void;
@@ -113,7 +113,7 @@ export const DashboardTab: React.FC<Props> = ({
   onOpenImportModal
 }) => {
   const [filterName, setFilterName] = useState(config.filter.filterName);
-  const [appendDateTime, setAppendDateTime] = useState(config.filter.appendDateTime ?? true);
+  const [appendDateTime, setAppendDateTime] = useState(config.filter.appendDateTime === true);
   const [outputDirectory, setOutputDirectory] = useState(config.filter.outputDirectory);
   const [mode, setMode] = useState<'standalone' | 'patch'>(config.filter.mode);
   const [patchSourcePath, setPatchSourcePath] = useState(config.filter.patchSourcePath);
@@ -157,9 +157,16 @@ export const DashboardTab: React.FC<Props> = ({
     initialHidden?.backgroundOpacity ?? initialHidden?.backgroundColor?.[3] ?? DEFAULT_HIDDEN_STYLE.backgroundOpacity
   );
 
+  const configRef = useRef(config);
+  configRef.current = config;
+  const saveTimerRef = useRef<number | null>(null);
+  const goldTimerRef = useRef<number | null>(null);
+  const hiddenTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
+    if (saveTimerRef.current !== null || goldTimerRef.current !== null) return;
     setFilterName(config.filter.filterName);
-    setAppendDateTime(config.filter.appendDateTime ?? true);
+    setAppendDateTime(config.filter.appendDateTime === true);
     setMinGoldStack(config.filter.minGoldStack ?? 200);
     setGoldVisibility(config.filter.groupRules?.gold?.visibility ?? 'auto');
     const gs = config.filter.groupRules?.gold?.customStyle;
@@ -177,6 +184,7 @@ export const DashboardTab: React.FC<Props> = ({
   ]);
 
   useEffect(() => {
+    if (hiddenTimerRef.current !== null) return;
     const hs = config.filter.hiddenItemsStyle;
     setHiddenEnabled(Boolean(hs?.enabled));
     setHiddenFontSize(hs?.fontSize ?? DEFAULT_HIDDEN_STYLE.fontSize);
@@ -186,43 +194,124 @@ export const DashboardTab: React.FC<Props> = ({
     setHiddenBgOpacity(hs?.backgroundOpacity ?? hs?.backgroundColor?.[3] ?? DEFAULT_HIDDEN_STYLE.backgroundOpacity);
   }, [config.filter.hiddenItemsStyle]);
 
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+      if (goldTimerRef.current !== null) window.clearTimeout(goldTimerRef.current);
+      if (hiddenTimerRef.current !== null) window.clearTimeout(hiddenTimerRef.current);
+    };
+  }, []);
+
+  const scheduleGeneralSave = (overrides?: Partial<{
+    filterName: string;
+    appendDateTime: boolean;
+    outputDirectory: string;
+    mode: 'standalone' | 'patch';
+    patchSourcePath: string;
+    autoSyncMinutes: number;
+    clipboardWatcherEnabled: boolean;
+  }>, immediate = false) => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const run = () => {
+      const cur = configRef.current;
+      void onSaveConfig(
+        {
+          autoSyncMinutes: overrides?.autoSyncMinutes ?? autoSyncMinutes,
+          clipboardWatcherEnabled: overrides?.clipboardWatcherEnabled ?? clipboardWatcherEnabled,
+          filter: {
+            ...cur.filter,
+            filterName: overrides?.filterName ?? filterName,
+            appendDateTime: overrides?.appendDateTime ?? appendDateTime,
+            outputDirectory: overrides?.outputDirectory ?? outputDirectory,
+            mode: overrides?.mode ?? mode,
+            patchSourcePath: overrides?.patchSourcePath ?? patchSourcePath
+          }
+        },
+        { silent: true }
+      );
+    };
+    if (immediate) {
+      run();
+    } else {
+      saveTimerRef.current = window.setTimeout(run, 280);
+    }
+  };
+
+  const commitGoldPatch = (
+    overrides?: Partial<{
+      visibility: RuleVisibility;
+      minStack: number;
+      preset: 'gold' | 'white' | 'subtle';
+      fontSize: number;
+      textAlpha: number;
+      borderAlpha: number;
+      bgAlpha: number;
+    }>,
+    immediate = false
+  ) => {
+    if (goldTimerRef.current !== null) {
+      window.clearTimeout(goldTimerRef.current);
+      goldTimerRef.current = null;
+    }
+    const run = () => {
+      const cur = configRef.current;
+      const preset = overrides?.preset ?? goldPreset;
+      const base = GOLD_PRESET_STYLES[preset];
+      const tc = base.textColor ?? [255, 225, 110, 255];
+      const bc = base.borderColor ?? [220, 175, 45, 240];
+      const bg = base.backgroundColor ?? [38, 30, 8, 232];
+      const nextGroupRules = {
+        ...(cur.filter.groupRules ?? {}),
+        gold: {
+          visibility: overrides?.visibility ?? goldVisibility,
+          customStyle: {
+            ...base,
+            fontSize: Math.max(18, Math.min(45, Math.round(overrides?.fontSize ?? goldFontSize ?? 36))),
+            textColor: [tc[0], tc[1], tc[2], clampAlpha(overrides?.textAlpha ?? goldTextAlpha)] as [number, number, number, number],
+            borderColor: [bc[0], bc[1], bc[2], clampAlpha(overrides?.borderAlpha ?? goldBorderAlpha)] as [number, number, number, number],
+            backgroundColor: [bg[0], bg[1], bg[2], clampAlpha(overrides?.bgAlpha ?? goldBgAlpha)] as [number, number, number, number]
+          }
+        }
+      };
+      void onSaveConfig(
+        {
+          filter: {
+            ...cur.filter,
+            minGoldStack: Math.max(1, Math.round(overrides?.minStack ?? minGoldStack ?? 1)),
+            groupRules: nextGroupRules
+          }
+        },
+        { silent: true }
+      );
+    };
+    if (immediate) {
+      run();
+    } else {
+      goldTimerRef.current = window.setTimeout(run, 220);
+    }
+  };
+
   const handleSelectGoldPreset = (nextPreset: 'gold' | 'white' | 'subtle') => {
     const ps = GOLD_PRESET_STYLES[nextPreset];
+    const nextFont = ps.fontSize ?? 36;
+    const nextText = ps.textColor?.[3] ?? 255;
+    const nextBorder = ps.borderColor?.[3] ?? 240;
+    const nextBg = ps.backgroundColor?.[3] ?? 232;
     setGoldPreset(nextPreset);
-    setGoldFontSize(ps.fontSize ?? 36);
-    setGoldTextAlpha(ps.textColor?.[3] ?? 255);
-    setGoldBorderAlpha(ps.borderColor?.[3] ?? 240);
-    setGoldBgAlpha(ps.backgroundColor?.[3] ?? 232);
+    setGoldFontSize(nextFont);
+    setGoldTextAlpha(nextText);
+    setGoldBorderAlpha(nextBorder);
+    setGoldBgAlpha(nextBg);
+    commitGoldPatch(
+      { preset: nextPreset, fontSize: nextFont, textAlpha: nextText, borderAlpha: nextBorder, bgAlpha: nextBg },
+      true
+    );
   };
 
-  const handleSaveGold = async () => {
-    const base = GOLD_PRESET_STYLES[goldPreset];
-    const tc = base.textColor ?? [255, 225, 110, 255];
-    const bc = base.borderColor ?? [220, 175, 45, 240];
-    const bg = base.backgroundColor ?? [38, 30, 8, 232];
-    const nextGroupRules = {
-      ...(config.filter.groupRules ?? {}),
-      gold: {
-        visibility: goldVisibility,
-        customStyle: {
-          ...base,
-          fontSize: Math.max(18, Math.min(45, Math.round(goldFontSize || 36))),
-          textColor: [tc[0], tc[1], tc[2], clampAlpha(goldTextAlpha)] as [number, number, number, number],
-          borderColor: [bc[0], bc[1], bc[2], clampAlpha(goldBorderAlpha)] as [number, number, number, number],
-          backgroundColor: [bg[0], bg[1], bg[2], clampAlpha(goldBgAlpha)] as [number, number, number, number]
-        }
-      }
-    };
-    await onSaveConfig({
-      filter: {
-        ...config.filter,
-        minGoldStack: Math.max(1, Math.round(minGoldStack || 1)),
-        groupRules: nextGroupRules
-      }
-    });
-  };
-
-  const handleSaveHiddenItems = async (override?: Partial<HiddenItemsStyleConfig>) => {
+  const commitHiddenPatch = (override?: Partial<HiddenItemsStyleConfig>, immediate = false) => {
     const next: HiddenItemsStyleConfig = {
       enabled: override?.enabled ?? hiddenEnabled,
       fontSize: Math.max(18, Math.min(45, Math.round(override?.fontSize ?? hiddenFontSize ?? 18))),
@@ -240,12 +329,28 @@ export const DashboardTab: React.FC<Props> = ({
     setHiddenTextOpacity(next.textOpacity ?? 165);
     setHiddenBorderOpacity(next.borderOpacity);
     setHiddenBgOpacity(next.backgroundOpacity);
-    await onSaveConfig({
-      filter: {
-        ...config.filter,
-        hiddenItemsStyle: next
-      }
-    });
+
+    if (hiddenTimerRef.current !== null) {
+      window.clearTimeout(hiddenTimerRef.current);
+      hiddenTimerRef.current = null;
+    }
+    const run = () => {
+      const cur = configRef.current;
+      void onSaveConfig(
+        {
+          filter: {
+            ...cur.filter,
+            hiddenItemsStyle: next
+          }
+        },
+        { silent: true }
+      );
+    };
+    if (immediate) {
+      run();
+    } else {
+      hiddenTimerRef.current = window.setTimeout(run, 220);
+    }
   };
 
   const goldBaseStyle = GOLD_PRESET_STYLES[goldPreset];
@@ -461,8 +566,8 @@ export const DashboardTab: React.FC<Props> = ({
           <div className="alert info" style={{ marginBottom: 14 }}>
             {isStaticMode ? (
               <>
-                Настройки хранятся локально в этом браузере. Нажми <strong>Скачать .filter</strong>,
-                положи файл в <strong>Documents\My Games\Path of Exile 2\</strong> и выбери его в игре:{' '}
+                Настройки хранятся локально в этом браузере. Нажми <strong>Сохранить фильтр</strong> вверху,
+                чтобы записать файл в <strong>Documents\My Games\Path of Exile 2\</strong>, и выбери его в игре:{' '}
                 <strong>Options → Game → Item Filter</strong>.
               </>
             ) : (
@@ -470,7 +575,7 @@ export const DashboardTab: React.FC<Props> = ({
                 В клиенте PoE 2 открой{' '}
                 <strong>
                   Options → Game → Item Filter → {config.filter.filterName}
-                  {(config.filter.appendDateTime ?? true) ? '_ГГГГ-ММ-ДД_ЧЧ-ММ' : ''}
+                  {config.filter.appendDateTime === true ? '_ГГГГ-ММ-ДД_ЧЧ-ММ' : ''}
                 </strong>{' '}
                 и нажимай <strong>Reload</strong> после обновления цен.
               </>
@@ -478,14 +583,8 @@ export const DashboardTab: React.FC<Props> = ({
           </div>
 
           <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
-            {isStaticMode && (
-              <button className="btn primary" disabled={busy} onClick={() => void onGenerateFilter()}>
-                <Download size={15} />
-                Скачать .filter
-              </button>
-            )}
             <button
-              className={isStaticMode ? 'btn' : 'btn primary'}
+              className="btn"
               disabled={busy}
               onClick={() => void onSyncAll()}
             >
@@ -494,7 +593,7 @@ export const DashboardTab: React.FC<Props> = ({
                 ? 'Синхронизация...'
                 : isStaticMode
                   ? 'Обновить цены'
-                  : 'Синхронизировать рынок и обновить .filter'}
+                  : 'Синхронизировать рынок'}
             </button>
           </div>
         </div>
@@ -510,7 +609,11 @@ export const DashboardTab: React.FC<Props> = ({
               Название `.filter` файла
               <input
                 value={filterName}
-                onChange={(e) => setFilterName(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setFilterName(val);
+                  scheduleGeneralSave({ filterName: val });
+                }}
                 placeholder="PoE2MarketSync"
               />
             </label>
@@ -523,7 +626,11 @@ export const DashboardTab: React.FC<Props> = ({
                   min={0}
                   max={1440}
                   value={autoSyncMinutes}
-                  onChange={(e) => setAutoSyncMinutes(Number(e.target.value) || 0)}
+                  onChange={(e) => {
+                    const val = Number(e.target.value) || 0;
+                    setAutoSyncMinutes(val);
+                    scheduleGeneralSave({ autoSyncMinutes: val });
+                  }}
                 />
               </label>
             )}
@@ -555,12 +662,19 @@ export const DashboardTab: React.FC<Props> = ({
               <input
                 type="checkbox"
                 checked={appendDateTime}
-                onChange={(e) => setAppendDateTime(e.target.checked)}
+                onChange={(e) => {
+                  const val = e.target.checked;
+                  setAppendDateTime(val);
+                  scheduleGeneralSave({ appendDateTime: val }, true);
+                }}
               />
               Добавлять дату и время к названию фильтра
             </label>
             <span className="mono muted" style={{ fontSize: '0.76rem' }}>
               Файл: <strong style={{ color: '#f2ca74' }}>{previewFileName}</strong>
+            </span>
+            <span className="muted" style={{ fontSize: '0.74rem', width: '100%' }}>
+              Без даты — файл всегда перезаписывается и работает Reload в PoE 2. С датой — старые копии удаляются автоматически.
             </span>
           </div>
 
@@ -570,7 +684,11 @@ export const DashboardTab: React.FC<Props> = ({
                 Папка фильтров PoE 2
                 <input
                   value={outputDirectory}
-                  onChange={(e) => setOutputDirectory(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setOutputDirectory(val);
+                    scheduleGeneralSave({ outputDirectory: val });
+                  }}
                   placeholder="C:\Users\...\Documents\My Games\Path of Exile 2"
                 />
               </label>
@@ -578,7 +696,14 @@ export const DashboardTab: React.FC<Props> = ({
               <div className="grid-2" style={{ gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <label className="field">
                   Режим генерации
-                  <select value={mode} onChange={(e) => setMode(e.target.value as 'standalone' | 'patch')}>
+                  <select
+                    value={mode}
+                    onChange={(e) => {
+                      const val = e.target.value as 'standalone' | 'patch';
+                      setMode(val);
+                      scheduleGeneralSave({ mode: val }, true);
+                    }}
+                  >
                     <option value="standalone">Автономный .filter</option>
                     <option value="patch">Поверх NeverSink / своего (.bak)</option>
                   </select>
@@ -588,7 +713,11 @@ export const DashboardTab: React.FC<Props> = ({
                   Мониторинг буфера (`Ctrl+C`)
                   <select
                     value={clipboardWatcherEnabled ? 'on' : 'off'}
-                    onChange={(e) => setClipboardWatcherEnabled(e.target.value === 'on')}
+                    onChange={(e) => {
+                      const val = e.target.value === 'on';
+                      setClipboardWatcherEnabled(val);
+                      scheduleGeneralSave({ clipboardWatcherEnabled: val }, true);
+                    }}
                   >
                     <option value="on">Включён ({watcherRunning ? 'активен' : 'запуск...'})</option>
                     <option value="off">Отключён</option>
@@ -601,7 +730,11 @@ export const DashboardTab: React.FC<Props> = ({
                   Путь к исходному `.filter` файлу
                   <input
                     value={patchSourcePath}
-                    onChange={(e) => setPatchSourcePath(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setPatchSourcePath(val);
+                      scheduleGeneralSave({ patchSourcePath: val });
+                    }}
                     placeholder="C:\Users\...\Documents\My Games\Path of Exile 2\NeverSink.filter"
                   />
                 </label>
@@ -624,29 +757,33 @@ export const DashboardTab: React.FC<Props> = ({
           )}
 
           {isStaticMode && (
-            <p className="muted" style={{ marginTop: 0, marginBottom: 12, fontSize: '0.82rem' }}>
-              Все изменения сохраняются автоматически в <code>localStorage</code> вашего браузера.
-              Чтобы перенести их на другой компьютер или браузер, используйте блок «Резервная копия
-              настроек (.json)» ниже.
+            <p className="muted" style={{ marginTop: 0, marginBottom: 0, fontSize: '0.82rem' }}>
+              Все изменения применяются в черновик автоматически. Чтобы записать их в игровой файл,
+              нажмите <strong>«Сохранить фильтр»</strong> вверху. Для переноса настроек используйте блок
+              «Резервная копия настроек (.json)» ниже.
             </p>
           )}
 
-          <div className="row-actions">
-            <button type="submit" className="btn primary" disabled={busy}>
-              <Save size={15} />
-              Сохранить настройки
-            </button>
-            {!isStaticMode && config.hasPoeSessId && (
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => void onSaveConfig({ clearPoeSessId: true })}
-              >
-                Очистить POESESSID
-              </button>
-            )}
-          </div>
+          {!isStaticMode && (poeSessIdInput.trim() || config.hasPoeSessId) && (
+            <div className="row-actions">
+              {poeSessIdInput.trim() && (
+                <button type="submit" className="btn primary" disabled={busy}>
+                  <Save size={15} />
+                  Обновить POESESSID
+                </button>
+              )}
+              {config.hasPoeSessId && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={busy}
+                  onClick={() => void onSaveConfig({ clearPoeSessId: true })}
+                >
+                  Очистить POESESSID
+                </button>
+              )}
+            </div>
+          )}
         </form>
       </div>
 
@@ -666,7 +803,11 @@ export const DashboardTab: React.FC<Props> = ({
             Режим отображения
             <select
               value={goldVisibility}
-              onChange={(e) => setGoldVisibility(e.target.value as RuleVisibility)}
+              onChange={(e) => {
+                const val = e.target.value as RuleVisibility;
+                setGoldVisibility(val);
+                commitGoldPatch({ visibility: val }, true);
+              }}
             >
               <option value="auto">Авто (скрывать меньше порога)</option>
               <option value="show">Показывать всё (мелочь тихо)</option>
@@ -681,7 +822,11 @@ export const DashboardTab: React.FC<Props> = ({
               min={1}
               max={10000}
               value={minGoldStack}
-              onChange={(e) => setMinGoldStack(Math.max(1, Number(e.target.value) || 1))}
+              onChange={(e) => {
+                const val = Math.max(1, Number(e.target.value) || 1);
+                setMinGoldStack(val);
+                commitGoldPatch({ minStack: val });
+              }}
             />
           </label>
 
@@ -709,7 +854,11 @@ export const DashboardTab: React.FC<Props> = ({
               min={18}
               max={45}
               value={goldFontSize}
-              onChange={(e) => setGoldFontSize(Number(e.target.value))}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setGoldFontSize(val);
+                commitGoldPatch({ fontSize: val });
+              }}
             />
           </div>
 
@@ -723,7 +872,11 @@ export const DashboardTab: React.FC<Props> = ({
               min={0}
               max={255}
               value={goldBgAlpha}
-              onChange={(e) => setGoldBgAlpha(Number(e.target.value))}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setGoldBgAlpha(val);
+                commitGoldPatch({ bgAlpha: val });
+              }}
             />
           </div>
 
@@ -737,7 +890,11 @@ export const DashboardTab: React.FC<Props> = ({
               min={0}
               max={255}
               value={goldBorderAlpha}
-              onChange={(e) => setGoldBorderAlpha(Number(e.target.value))}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setGoldBorderAlpha(val);
+                commitGoldPatch({ borderAlpha: val });
+              }}
             />
           </div>
 
@@ -751,7 +908,11 @@ export const DashboardTab: React.FC<Props> = ({
               min={0}
               max={255}
               value={goldTextAlpha}
-              onChange={(e) => setGoldTextAlpha(Number(e.target.value))}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setGoldTextAlpha(val);
+                commitGoldPatch({ textAlpha: val });
+              }}
             />
           </div>
         </div>
@@ -776,29 +937,21 @@ export const DashboardTab: React.FC<Props> = ({
           )}
         </div>
 
-        <div className="row-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <div className="row-actions" style={{ gap: 6 }}>
-            <span className="muted" style={{ fontSize: '0.78rem' }}>Быстрый порог:</span>
-            {[1, 100, 200, 500, 1000, 2000].map((v) => (
-              <button
-                key={v}
-                type="button"
-                className={`btn sm ${minGoldStack === v ? 'primary' : ''}`}
-                onClick={() => setMinGoldStack(v)}
-              >
-                {v}+
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            className="btn primary"
-            disabled={busy}
-            onClick={() => void handleSaveGold()}
-          >
-            <Save size={14} />
-            Сохранить золото
-          </button>
+        <div className="row-actions" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <span className="muted" style={{ fontSize: '0.78rem' }}>Быстрый порог:</span>
+          {[1, 100, 200, 500, 1000, 2000].map((v) => (
+            <button
+              key={v}
+              type="button"
+              className={`btn sm ${minGoldStack === v ? 'primary' : ''}`}
+              onClick={() => {
+                setMinGoldStack(v);
+                commitGoldPatch({ minStack: v }, true);
+              }}
+            >
+              {v}+
+            </button>
+          ))}
         </div>
       </div>
 
@@ -812,7 +965,7 @@ export const DashboardTab: React.FC<Props> = ({
             <input
               type="checkbox"
               checked={hiddenEnabled}
-              onChange={(e) => setHiddenEnabled(e.target.checked)}
+              onChange={(e) => commitHiddenPatch({ enabled: e.target.checked }, true)}
             />
             Включить свой размер и прозрачность
           </label>
@@ -834,7 +987,7 @@ export const DashboardTab: React.FC<Props> = ({
               max={45}
               disabled={!hiddenEnabled}
               value={hiddenFontSize}
-              onChange={(e) => setHiddenFontSize(Number(e.target.value))}
+              onChange={(e) => commitHiddenPatch({ fontSize: Number(e.target.value) })}
             />
           </div>
 
@@ -849,7 +1002,7 @@ export const DashboardTab: React.FC<Props> = ({
               max={255}
               disabled={!hiddenEnabled}
               value={hiddenBgOpacity}
-              onChange={(e) => setHiddenBgOpacity(Number(e.target.value))}
+              onChange={(e) => commitHiddenPatch({ backgroundOpacity: Number(e.target.value) })}
             />
           </div>
 
@@ -864,7 +1017,7 @@ export const DashboardTab: React.FC<Props> = ({
               max={255}
               disabled={!hiddenEnabled}
               value={hiddenBorderOpacity}
-              onChange={(e) => setHiddenBorderOpacity(Number(e.target.value))}
+              onChange={(e) => commitHiddenPatch({ borderOpacity: Number(e.target.value) })}
             />
           </div>
 
@@ -881,7 +1034,7 @@ export const DashboardTab: React.FC<Props> = ({
               max={255}
               disabled={!hiddenEnabled || hiddenKeepNativeText}
               value={hiddenTextOpacity}
-              onChange={(e) => setHiddenTextOpacity(Number(e.target.value))}
+              onChange={(e) => commitHiddenPatch({ textOpacity: Number(e.target.value) })}
             />
           </div>
         </div>
@@ -901,7 +1054,7 @@ export const DashboardTab: React.FC<Props> = ({
             type="checkbox"
             disabled={!hiddenEnabled}
             checked={hiddenKeepNativeText}
-            onChange={(e) => setHiddenKeepNativeText(e.target.checked)}
+            onChange={(e) => commitHiddenPatch({ keepNativeTextColor: e.target.checked }, true)}
           />
           Сохранять родной цвет редкости текста (белый/синий/жёлтый, без SetTextColor)
         </label>
@@ -939,76 +1092,74 @@ export const DashboardTab: React.FC<Props> = ({
           ))}
         </div>
 
-        <div className="row-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-          <div className="row-actions" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <span className="muted" style={{ fontSize: '0.78rem' }}>Пресеты:</span>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() =>
-                void handleSaveHiddenItems({
+        <div className="row-actions" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <span className="muted" style={{ fontSize: '0.78rem' }}>Пресеты:</span>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy}
+            onClick={() =>
+              commitHiddenPatch(
+                {
                   enabled: true,
                   fontSize: 18,
                   keepNativeTextColor: false,
                   textOpacity: 155,
                   borderOpacity: 0,
                   backgroundOpacity: 60
-                })
-              }
-            >
-              Минимум (18, без рамок)
-            </button>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() =>
-                void handleSaveHiddenItems({
+                },
+                true
+              )
+            }
+          >
+            Минимум (18, без рамок)
+          </button>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy}
+            onClick={() =>
+              commitHiddenPatch(
+                {
                   enabled: true,
                   fontSize: 18,
                   keepNativeTextColor: true,
                   borderOpacity: 0,
                   backgroundOpacity: 75
-                })
-              }
-            >
-              Родные цвета (18)
-            </button>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() =>
-                void handleSaveHiddenItems({
+                },
+                true
+              )
+            }
+          >
+            Родные цвета (18)
+          </button>
+          <button
+            type="button"
+            className="btn sm"
+            disabled={busy}
+            onClick={() =>
+              commitHiddenPatch(
+                {
                   enabled: true,
                   fontSize: 18,
                   keepNativeTextColor: false,
                   textOpacity: 95,
                   borderOpacity: 0,
                   backgroundOpacity: 20
-                })
-              }
-            >
-              Почти прозрачно
-            </button>
-            <button
-              type="button"
-              className="btn sm"
-              disabled={busy}
-              onClick={() => void handleSaveHiddenItems({ enabled: false })}
-            >
-              Стандарт PoE 2
-            </button>
-          </div>
+                },
+                true
+              )
+            }
+          >
+            Почти прозрачно
+          </button>
           <button
             type="button"
-            className="btn primary"
+            className="btn sm"
             disabled={busy}
-            onClick={() => void handleSaveHiddenItems()}
+            onClick={() => commitHiddenPatch({ enabled: false }, true)}
           >
-            <Save size={14} />
-            Сохранить скрытые
+            Стандарт PoE 2
           </button>
         </div>
       </div>

@@ -189,15 +189,57 @@ export async function pickAndResolvePoe2Folder(preferExactPath = true): Promise<
   };
 }
 
+function normalizeFilterBaseName(name: string): string {
+  return (name.replace(/[^a-z0-9_ -]/gi, '').trim() || 'PoE2MarketSync')
+    .replace(/\.filter$/i, '')
+    .replace(/_\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2})?$/, '');
+}
+
+async function cleanupOldDatedFiltersInHandle(
+  handle: FileSystemDirectoryHandle,
+  baseName: string,
+  keepFileName: string
+): Promise<void> {
+  const iterableHandle = handle as unknown as {
+    entries?: () => AsyncIterable<[string, FileSystemHandle]>;
+    removeEntry?: (name: string) => Promise<void>;
+  };
+  if (typeof iterableHandle.entries !== 'function' || typeof iterableHandle.removeEntry !== 'function') {
+    return;
+  }
+  const cleanBase = normalizeFilterBaseName(baseName);
+  const escapedBase = cleanBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const datedRe = new RegExp(`^${escapedBase}_\\d{4}-\\d{2}-\\d{2}(?:_\\d{2}-\\d{2})?\\.filter$`, 'i');
+  const toDelete: string[] = [];
+  try {
+    for await (const [entryName, entryHandle] of iterableHandle.entries()) {
+      if (
+        entryHandle.kind === 'file' &&
+        datedRe.test(entryName) &&
+        entryName.toLowerCase() !== keepFileName.toLowerCase()
+      ) {
+        toDelete.push(entryName);
+      }
+    }
+    for (const entryName of toDelete) {
+      await iterableHandle.removeEntry(entryName).catch(() => {});
+    }
+  } catch {
+    // Ignore permission/iteration issues during cleanup
+  }
+}
+
 export async function writeFilterFileToHandle(
   handle: FileSystemDirectoryHandle,
   filename: string,
-  content: string
+  content: string,
+  baseName?: string
 ): Promise<void> {
   const fileHandle = await handle.getFileHandle(filename, { create: true });
   const writable = await fileHandle.createWritable();
   await writable.write(content);
   await writable.close();
+  await cleanupOldDatedFiltersInHandle(handle, baseName || filename, filename);
 }
 
 export async function getDirectoryHandleMeta(
