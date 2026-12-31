@@ -966,7 +966,7 @@ export class Poe2FilterAppServer {
         const groupParam = (url.searchParams.get('group') ?? '').trim().toLowerCase();
         const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
         const ruleFilter = (url.searchParams.get('ruleFilter') ?? 'all').trim().toLowerCase();
-        const limit = Math.min(2000, Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '500', 10) || 500));
+        const limit = Math.min(5000, Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '500', 10) || 500));
 
         const counts: Record<string, number> = {};
         const trackedGroups = ['weapon', 'armour', 'accessory', 'flask', 'jewel'];

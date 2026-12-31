@@ -3145,14 +3145,11 @@ input[type='color'] {
 }
 
 .ut-item-icon {
-  width: 26px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
   flex-shrink: 0;
-  padding: 1px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.05);
-  filter: brightness(1.24) contrast(1.12) drop-shadow(0 0 2px rgba(255, 225, 185, 0.25));
+  filter: brightness(1.16) contrast(1.06);
 }
 
 .ut-item-dot {

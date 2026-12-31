@@ -668,7 +668,7 @@ export const ItemsTierTab: React.FC<Props> = ({
   useEffect(() => {
     if (!normalPickerOpen || normalCatalog.length > 0) return;
     void runtime
-      .getCatalogBases({ group: 'all', limit: 1200 })
+      .getCatalogBases({ group: 'all', limit: 5000 })
       .then((data) => {
         const list = (data.items ?? []).map((x: { baseType: string; ruName?: string; group: string }) => ({
           baseType: x.baseType,
@@ -1255,89 +1255,6 @@ export const ItemsTierTab: React.FC<Props> = ({
 
   return (
     <div className="tl-root">
-      {/* Toolbar (matching Screenshots 1, 4, 5, 6) */}
-      <div className="tl-toolbar">
-        <div className="tl-toolbar-left">
-          <div className="tl-search-wrap">
-            <Search size={14} className="tl-search-icon" />
-            <input
-              type="text"
-              className="tl-search"
-              placeholder="Search by name or type"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
-              <button type="button" className="tl-search-clear" onClick={() => setQuery('')}>
-                <X size={13} />
-              </button>
-            )}
-          </div>
-
-          <SimpleDropdown
-            label="Type"
-            value={typeFilter}
-            options={TYPE_OPTIONS}
-            minWidth={128}
-            onChange={(v) => setTypeFilter(v as TypeFilter)}
-          />
-
-          <SimpleDropdown
-            label="Equipment Slot"
-            value={slotFilter}
-            options={SLOT_OPTIONS}
-            minWidth={120}
-            onChange={(v) => setSlotFilter(v as SlotFilter)}
-          />
-
-          <SimpleDropdown
-            label="Equipment Category"
-            value={categoryFilter}
-            options={CATEGORY_OPTIONS}
-            minWidth={130}
-            onChange={(v) => setCategoryFilter(v as CategoryFilter)}
-          />
-        </div>
-
-        <div className="tl-toolbar-right">
-          <div className="tl-mode-wrap">
-            <span className="tl-mode-label">
-              Change tiering Mode <HelpCircle size={12} className="tl-help-icon" />
-            </span>
-            <div className="it-mode-seg">
-              <button
-                type="button"
-                className={mode === 'subtle' ? 'active' : ''}
-                onClick={() => {
-                  setMode('subtle');
-                  try {
-                    window.localStorage.setItem(MODE_KEY, JSON.stringify('subtle'));
-                  } catch {
-                    // ignore
-                  }
-                }}
-              >
-                Subtle
-              </button>
-              <button
-                type="button"
-                className={mode === 'tiered' ? 'active' : ''}
-                onClick={() => {
-                  setMode('tiered');
-                  try {
-                    window.localStorage.setItem(MODE_KEY, JSON.stringify('tiered'));
-                  } catch {
-                    // ignore
-                  }
-                }}
-              >
-                Tiered
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Gear Tier Visibility & Normal Bases Control Panel */}
       <div className="it-ctrl-card">
         <div className="it-ctrl-top">
@@ -2421,97 +2338,6 @@ export const ItemsTierTab: React.FC<Props> = ({
             </div>
           )}
         </div>
-      </div>
-
-      {/* 6-Column Items Board */}
-      <div className="it-board">
-        {COL_ORDER.map((colKey) => {
-          const meta = COL_META[colKey];
-          const sections = columns[colKey];
-          const savedCol = colStyles[colKey];
-          const isHiddenCol = Boolean(savedCol?.hidden);
-          const colTextColor = savedCol?.customStyle.textColor
-            ? rgbaCss(savedCol.customStyle.textColor)
-            : undefined;
-
-          return (
-            <section key={colKey} className="tl-col">
-              <button
-                type="button"
-                className="tl-col-header"
-                style={{
-                  background: meta.headerBg,
-                  borderBottomColor: meta.borderHex
-                }}
-                onClick={() => {
-                  setHeaderPreview(null);
-                  setModalTarget({ kind: 'col', colKey });
-                }}
-                onMouseEnter={(e) => {
-                  const cs = savedCol?.customStyle;
-                  const sample = sections[0]?.items[0]?.label ?? (colKey === 'S' ? 'Excellent Exceptional' : 'Rare, T5');
-                  setHeaderPreview({
-                    rect: e.currentTarget.getBoundingClientRect(),
-                    style: {
-                      label: sample,
-                      hidden: isHiddenCol,
-                      fontSize: cs?.fontSize ?? meta.defaultStyle.fontSize,
-                      textColor: cs?.textColor ?? meta.defaultStyle.textColor,
-                      borderColor: cs?.borderColor ?? meta.defaultStyle.borderColor,
-                      backgroundColor: cs?.backgroundColor ?? meta.defaultStyle.backgroundColor,
-                      playEffect: cs?.playEffect !== undefined ? cs.playEffect : meta.defaultStyle.playEffect
-                    }
-                  });
-                }}
-                onMouseLeave={() => setHeaderPreview(null)}
-                title={`Изменить стиль ${meta.label.toUpperCase()}`}
-              >
-                <span className="tl-col-title">
-                  {meta.label}
-                  {meta.isEye ? (
-                    <Eye size={13} style={{ color: '#e2e8f0' }} />
-                  ) : (
-                    <span
-                      className="ut-diamond"
-                      style={{
-                        backgroundColor: meta.dotHex,
-                        boxShadow: `0 0 8px ${meta.dotHex}`
-                      }}
-                    />
-                  )}
-                </span>
-                <Pencil size={11} className="tl-edit-hint" />
-              </button>
-
-              <div className="tl-col-body">
-                {sections.length === 0 ? (
-                  <div className="tl-empty">Пусто</div>
-                ) : (
-                  sections.map((sec) => (
-                    <div key={sec.section} className="ut-cat-block">
-                      <div className="ut-cat-title">{sec.section}</div>
-                      <div className="it-items-list">
-                        {sec.items.map((entry) => (
-                          <div
-                            key={entry.id}
-                            className={`it-item tl-item-readonly rarity-${entry.rarityColor} ${isHiddenCol ? 'is-hidden' : ''}`}
-                          >
-                            <span
-                              className="it-item-label"
-                              style={colTextColor ? { color: colTextColor } : undefined}
-                            >
-                              {entry.label}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          );
-        })}
       </div>
 
       {/* Tier Header Live Drop Preview */}
