@@ -50,6 +50,7 @@ export const IS_STATIC_MODE = import.meta.env.VITE_STATIC_MODE === 'true';
 
 const CONFIG_STORAGE_KEY = 'poe2_market_filter_config_v1';
 const LAST_FILTER_META_KEY = 'poe2_last_filter_meta_v1';
+const APPEND_DT_MIGRATION_KEY = 'poe2_append_dt_off_v1';
 
 interface PagesManifestLeague {
   name: string;
@@ -148,7 +149,17 @@ function loadBrowserConfig(): AppConfig {
   try {
     const raw = window.localStorage.getItem(CONFIG_STORAGE_KEY);
     if (!raw) return createBaseDefaultConfig('');
-    return hydrateConfig(JSON.parse(raw) as Partial<AppConfig>);
+    const cfg = hydrateConfig(JSON.parse(raw) as Partial<AppConfig>);
+    // One-time migration: previous builds defaulted appendDateTime to true,
+    // leaving timestamped duplicates on every save in existing browser storage.
+    if (!window.localStorage.getItem(APPEND_DT_MIGRATION_KEY)) {
+      window.localStorage.setItem(APPEND_DT_MIGRATION_KEY, '1');
+      if (cfg.filter.appendDateTime === true) {
+        cfg.filter.appendDateTime = false;
+        saveBrowserConfig(cfg);
+      }
+    }
+    return cfg;
   } catch {
     return createBaseDefaultConfig('');
   }

@@ -201,10 +201,11 @@ async function cleanupOldDatedFiltersInHandle(
   keepFileName: string
 ): Promise<void> {
   const iterableHandle = handle as unknown as {
+    values?: () => AsyncIterable<FileSystemHandle>;
     entries?: () => AsyncIterable<[string, FileSystemHandle]>;
     removeEntry?: (name: string) => Promise<void>;
   };
-  if (typeof iterableHandle.entries !== 'function' || typeof iterableHandle.removeEntry !== 'function') {
+  if (typeof iterableHandle.removeEntry !== 'function') {
     return;
   }
   const cleanBase = normalizeFilterBaseName(baseName);
@@ -212,13 +213,25 @@ async function cleanupOldDatedFiltersInHandle(
   const datedRe = new RegExp(`^${escapedBase}_\\d{4}-\\d{2}-\\d{2}(?:_\\d{2}-\\d{2})?\\.filter$`, 'i');
   const toDelete: string[] = [];
   try {
-    for await (const [entryName, entryHandle] of iterableHandle.entries()) {
-      if (
-        entryHandle.kind === 'file' &&
-        datedRe.test(entryName) &&
-        entryName.toLowerCase() !== keepFileName.toLowerCase()
-      ) {
-        toDelete.push(entryName);
+    if (typeof iterableHandle.values === 'function') {
+      for await (const entryHandle of iterableHandle.values()) {
+        if (
+          entryHandle.kind === 'file' &&
+          datedRe.test(entryHandle.name) &&
+          entryHandle.name.toLowerCase() !== keepFileName.toLowerCase()
+        ) {
+          toDelete.push(entryHandle.name);
+        }
+      }
+    } else if (typeof iterableHandle.entries === 'function') {
+      for await (const [entryName, entryHandle] of iterableHandle.entries()) {
+        if (
+          entryHandle.kind === 'file' &&
+          datedRe.test(entryName) &&
+          entryName.toLowerCase() !== keepFileName.toLowerCase()
+        ) {
+          toDelete.push(entryName);
+        }
       }
     }
     for (const entryName of toDelete) {
@@ -236,7 +249,7 @@ export async function writeFilterFileToHandle(
   baseName?: string
 ): Promise<void> {
   const fileHandle = await handle.getFileHandle(filename, { create: true });
-  const writable = await fileHandle.createWritable();
+  const writable = await fileHandle.createWritable({ keepExistingData: false });
   await writable.write(content);
   await writable.close();
   await cleanupOldDatedFiltersInHandle(handle, baseName || filename, filename);
