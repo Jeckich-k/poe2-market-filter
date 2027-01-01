@@ -71,7 +71,7 @@ export const CurrencyTypeDropdown: React.FC<Props> = ({
     if (preset === 'custom') {
       return customCategories.length > 0 ? `Custom (${customCategories.length})` : 'Custom';
     }
-    return PRESET_OPTIONS.find((p) => p.id === preset)?.label ?? 'Common';
+    return PRESET_OPTIONS.find((p) => p.id === preset)?.label ?? 'All';
   }, [preset, selectedCategory, customCategories.length, categories]);
 
   const filteredPresets = useMemo(() => {
